@@ -2,11 +2,25 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
+mod export_options;
+mod exporter;
+mod file_writer;
+mod format;
 mod processor;
 mod processor_options;
 mod resampler;
 mod sample;
 
+pub use export_options::ExportOptions;
+pub use exporter::{ExportError, Exporter, Report};
+pub use format::{
+    AiffOptions, AiffSampleFormat, FlacOptions, FlacSampleFormat, Format, WavOptions,
+    WavSampleFormat,
+};
 pub use processor::{ProcessError, Processor};
 pub use processor_options::{ConvertError, ProcessorOptions, SpecError};
 pub use sample::RenderSample;
+#[doc(no_inline)]
+pub use tutti_dsp_quantization::DitherShape;
+#[doc(no_inline)]
+pub use tutti_flac::CompressionLevel;

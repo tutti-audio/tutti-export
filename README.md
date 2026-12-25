@@ -4,13 +4,13 @@
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-orange.svg)](Cargo.toml)
 
-Conversion of rendered audio to the channels, sample rate and samples of an audio file.
+Export of rendered audio to WAV, AIFF and FLAC files.
 
 ## Crates
 
 | Crate | Description |
 |---|---|
-| [`tutti-export`](crates/tutti-export) | Everything between a render and an encoder: channel conversion, resampling and trimming. |
+| [`tutti-export`](crates/tutti-export) | Channel conversion, resampling, trimming, dither and encoding. |
 
 ## Design
 
@@ -19,7 +19,7 @@ The audio is pushed in blocks, like bytes into a `std::io::Write`. It can come f
 1. Splitting the audio into different blocks does not change the result.
 2. The first frame of the result is at the time of the first frame of the audio, and the length is exact. No delay of a filter remains.
 3. Adjacent ranges of the same audio join without a gap or a difference.
-4. Audio that cannot be converted as asked returns an error, and is never changed silently. The conversion of channels leaves out only what its documentation names, such as the low-frequency channel in stereo.
+4. Audio that cannot be converted or stored as asked returns an error, and is never changed silently. The conversion of channels leaves out only what its documentation names, such as the low-frequency channel in stereo.
 
 The crate starts no threads and does not open files. The sample, channel map and buffer types are from [tutti-buffers](https://github.com/tutti-audio/tutti-buffers), the algorithms from [tutti-dsp](https://github.com/tutti-audio/tutti-dsp) and [`rubato`](https://crates.io/crates/rubato), and the encoders from [tutti-audio-formats](https://github.com/tutti-audio/tutti-audio-formats).
 

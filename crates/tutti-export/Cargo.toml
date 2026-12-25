@@ -3,7 +3,7 @@ name = "tutti-export"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Conversion of rendered audio to the channels, sample rate and samples of an audio file"
+description = "Export of rendered audio to WAV, AIFF and FLAC files"
 readme = "README.md"
 license.workspace = true
 repository.workspace = true
@@ -17,9 +17,15 @@ workspace = true
 [dependencies]
 # The resampler.
 rubato.workspace = true
+# The encoders of the files.
+tutti-aiff.workspace = true
+tutti-flac.workspace = true
+tutti-wav.workspace = true
 # The blocks of audio, the channel map and the float formats. With `audioadapter`, `rubato` reads and
 # writes its blocks.
 tutti-buffers = { workspace = true, features = ["audioadapter"] }
+# The conversion to the samples of a file, with dither.
+tutti-dsp-quantization.workspace = true
 # The conversion between channel maps.
 tutti-dsp-spatial.workspace = true
 # `Frame`, `Samples` and `SampleRate`.

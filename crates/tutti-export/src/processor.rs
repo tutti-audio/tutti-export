@@ -184,6 +184,12 @@ impl<F: RenderSample> Processor<F> {
         Frame::new(self.ratio.output_position(end).saturating_sub(start))
     }
 
+    /// Returns the number of output frames, or `None` if the range has no end.
+    pub(crate) fn range_len(&self) -> Option<Frame> {
+        let end = self.end?;
+        Some(self.output_frames(Frame::new(self.latency.saturating_add(end))))
+    }
+
     /// Converts the next block and returns the frames of the output that are complete.
     ///
     /// The number of returned frames differs between calls, and can be zero.

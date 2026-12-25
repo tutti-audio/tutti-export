@@ -1,0 +1,146 @@
+//! Options for an [`Exporter`].
+
+use std::io::{Seek, Write};
+use std::ops::RangeBounds;
+
+use tutti_buffers::{AudioBuf, ChannelMap, SignalSpec};
+use tutti_dsp_quantization::{DitherShape, Quantizer};
+use tutti_units::{Frame, SampleRate, Samples};
+
+use crate::file_writer::FileWriter;
+use crate::{ExportError, Exporter, Format, ProcessorOptions, RenderSample, Report};
+
+/// Options for how an [`Exporter`] converts audio and writes it to a file.
+///
+/// # Examples
+///
+/// ```
+/// use std::io::Cursor;
+///
+/// use tutti_buffers::{AudioBuf, ChannelMap};
+/// use tutti_export::{ExportOptions, WavOptions, WavSampleFormat};
+/// use tutti_units::{Frame, SampleRate};
+///
+/// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 480]);
+/// let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
+/// options.channels(ChannelMap::STEREO).rate(SampleRate::HZ_44100);
+/// let (file, report) = options.export(Cursor::new(Vec::new()), &audio)?;
+/// assert!(file.into_inner().starts_with(b"RIFF"));
+/// assert_eq!(report.output_frames, Frame::new(441));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportOptions {
+    format: Format,
+    processor: ProcessorOptions,
+    dither: Option<DitherShape>,
+    seed: u64,
+}
+
+impl ExportOptions {
+    /// Creates options for a file of the given format, with the channels and sample rate of the
+    /// input, and with triangular dither if its samples are integers.
+    #[must_use]
+    pub fn new(format: impl Into<Format>) -> Self {
+        Self {
+            format: format.into(),
+            processor: ProcessorOptions::new(),
+            dither: Some(DitherShape::Triangular),
+            seed: 0,
+        }
+    }
+
+    /// Sets the channels of the file. The default is those of the input.
+    ///
+    /// The channels are converted as by [`ProcessorOptions::channels`]. They are stored in the order
+    /// that the format requires, which [`Exporter::output_spec`] returns.
+    pub fn channels(&mut self, channels: impl Into<ChannelMap>) -> &mut Self {
+        self.processor.channels(channels);
+        self
+    }
+
+    /// Sets the sample rate of the file. The default is that of the input.
+    pub fn rate(&mut self, rate: SampleRate) -> &mut Self {
+        self.processor.rate(rate);
+        self
+    }
+
+    /// Sets the number of frames to remove from the start of the input, as
+    /// [`ProcessorOptions::latency`] does.
+    pub fn latency(&mut self, latency: Samples) -> &mut Self {
+        self.processor.latency(latency);
+        self
+    }
+
+    /// Sets the part of the audio to export, as [`ProcessorOptions::range`] does.
+    ///
+    /// If the range has an end, the length of the file is known, and
+    /// [`create`](Self::create) returns an error if it is too long for the format.
+    pub fn range(&mut self, range: impl RangeBounds<Frame>) -> &mut Self {
+        self.processor.range(range);
+        self
+    }
+
+    /// Sets the noise that is added before samples are rounded to integers, or `None` for no noise.
+    /// The default is [`DitherShape::Triangular`].
+    ///
+    /// Without noise, the error of the rounding depends on the signal, and is audible as distortion
+    /// of quiet audio. Audio that already has the samples of the file is only stored exactly without
+    /// noise. No noise is added to floats.
+    pub fn dither(&mut self, shape: impl Into<Option<DitherShape>>) -> &mut Self {
+        self.dither = shape.into();
+        self
+    }
+
+    /// Sets the seed of the dither. The default is 0.
+    ///
+    /// The same seed adds the same noise. Files that are later mixed, such as the stems of a song,
+    /// need different seeds, or their noise adds up to more.
+    pub fn dither_seed(&mut self, seed: u64) -> &mut Self {
+        self.seed = seed;
+        self
+    }
+
+    /// Creates an exporter for audio with the channels and sample rate of `input`, and writes the
+    /// initial header of the file.
+    ///
+    /// `writer` must be empty, such as a file from [`File::create`](std::fs::File::create).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ExportError`] if the audio cannot be converted with these options, if the format
+    /// cannot store it, if `writer` is not empty, or if the header cannot be written. Only the last
+    /// one writes anything.
+    pub fn create<W: Write + Seek, F: RenderSample>(
+        &self,
+        writer: W,
+        input: SignalSpec,
+    ) -> Result<Exporter<W, F>, ExportError> {
+        let processor = self.processor.processor(input)?;
+        // The channels are only moved after their conversion, which does not know the speakers of
+        // unnamed channels.
+        let mut spec = processor.output_spec();
+        let (channels, order) = self.format.file_order(spec.channels);
+        spec.channels = channels;
+        let len = processor.range_len();
+        let quantizer = Quantizer::new(channels.channels(), self.dither, self.seed);
+        let writer = FileWriter::create(writer, &self.format, spec, len)?;
+        Ok(Exporter::new(processor, spec, order, quantizer, writer))
+    }
+
+    /// Exports a whole buffer to an empty writer, and returns the writer and what was exported.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ExportError`] if the audio cannot be converted with these options, if the format
+    /// cannot store it, if `writer` is not empty, or if the file cannot be written.
+    pub fn export<W: Write + Seek, F: RenderSample>(
+        &self,
+        writer: W,
+        audio: &AudioBuf<F>,
+    ) -> Result<(W, Report), ExportError> {
+        let mut exporter = self.create(writer, audio.spec())?;
+        exporter.write(audio.as_planes())?;
+        exporter.finish()
+    }
+}
