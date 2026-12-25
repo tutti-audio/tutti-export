@@ -124,7 +124,9 @@ fn positions_at_another_rate() {
         wav_marker(1000, 0),
     ];
     let mut options = ExportOptions::new(wav_options().markers(markers));
-    options.rate(SampleRate::HZ_96000).range(Frame::new(100)..);
+    options
+        .sample_rate(SampleRate::HZ_96000)
+        .range(Frame::new(100)..);
     let expected = [
         ("100+0".to_owned(), 0, 0),
         ("201+100".to_owned(), 202, 200),
@@ -138,7 +140,9 @@ fn positions_at_another_rate() {
 #[test]
 fn positions_are_rounded_in_the_whole_audio() {
     let mut options = ExportOptions::new(wav_options().markers([wav_marker(13, 0)]));
-    options.rate(SampleRate::HZ_44100).range(Frame::new(2)..);
+    options
+        .sample_rate(SampleRate::HZ_44100)
+        .range(Frame::new(2)..);
     assert_eq!(
         wav_markers(&export(&mut options)),
         [("13+0".to_owned(), 10, 0)]
@@ -207,7 +211,7 @@ fn wav_loops() {
         instrument.base_note_offset = Cents::new(25.0);
         instrument.loops = loops;
         let mut options = ExportOptions::new(wav_options().instrument(instrument));
-        let file = export(options.rate(rate).range(frames(range)));
+        let file = export(options.sample_rate(rate).range(frames(range)));
         let instrument = tutti_wav::Instrument::parse(&file).unwrap().unwrap();
         assert_eq!(instrument.base_note, Some(61));
         assert!((instrument.base_note_offset.get() - 25.0).abs() < 1e-6);
@@ -244,7 +248,7 @@ fn broadcast_extension() {
     };
     assert_eq!(time_reference(&mut options), 48_000);
     assert_eq!(time_reference(options.range(Frame::new(480)..)), 48_480);
-    options.rate(SampleRate::HZ_44100);
+    options.sample_rate(SampleRate::HZ_44100);
     assert_eq!(time_reference(&mut options), 44_541);
 
     // The second file starts where the first one ends.
@@ -252,7 +256,7 @@ fn broadcast_extension() {
     extension.description = b"Take 3".to_vec();
     extension.time_reference = Frame::new(1);
     let mut options = ExportOptions::new(wav_options().broadcast_extension(extension));
-    options.rate(SampleRate::HZ_44100);
+    options.sample_rate(SampleRate::HZ_44100);
     // The first file has 12 frames, because the end is at 11.03.
     assert_eq!(time_reference(options.range(..Frame::new(12))), 1);
     assert_eq!(time_reference(options.range(Frame::new(12)..)), 13);
@@ -339,7 +343,7 @@ fn invalid_metadata() {
         let mut file = Cursor::new(Vec::new());
         let spec = AudioBuf::from_mono(RATE, &[0.0f32]).spec();
         let result = ExportOptions::new(format)
-            .rate(SampleRate::HZ_96000)
+            .sample_rate(SampleRate::HZ_96000)
             .create::<_, f32>(&mut file, spec);
         let error = result.expect_err("the metadata is invalid");
         assert!(file.into_inner().is_empty());

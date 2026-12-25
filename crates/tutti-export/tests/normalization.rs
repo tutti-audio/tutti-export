@@ -254,7 +254,7 @@ fn exported_files_have_the_target_level() {
     let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::I24));
     options
         .channels(ChannelMap::STEREO)
-        .rate(SampleRate::HZ_44100);
+        .sample_rate(SampleRate::HZ_44100);
     let export = |options: &ExportOptions| {
         let (file, report) = options.export(Cursor::new(Vec::new()), &audio).unwrap();
         assert_eq!(report.clipped_samples, 0);

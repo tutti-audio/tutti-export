@@ -91,7 +91,7 @@ pub enum FlacSampleFormat {
 ///     .markers([Marker::new(Frame::new(7200), "Verse")]);
 /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 9600]);
 /// let mut options = ExportOptions::new(format);
-/// options.range(Frame::new(2400)..).rate(SampleRate::HZ_96000);
+/// options.range(Frame::new(2400)..).sample_rate(SampleRate::HZ_96000);
 /// let (file, _) = options.export(Cursor::new(Vec::new()), &audio)?;
 ///
 /// let markers = Markers::parse(&file.into_inner())?.expect("the file has markers");
@@ -155,7 +155,7 @@ pub struct VorbisOptions {
 ///
 /// The file can be mono or stereo, with a sample rate of 8, 11.025, 12, 16, 22.05, 24, 32, 44.1 or
 /// 48 kHz. [`ExportOptions::channels`](crate::ExportOptions::channels) and
-/// [`ExportOptions::rate`](crate::ExportOptions::rate) convert other audio.
+/// [`ExportOptions::sample_rate`](crate::ExportOptions::sample_rate) convert other audio.
 ///
 /// # Padding
 ///
@@ -178,7 +178,7 @@ pub struct VorbisOptions {
 ///     .id3v2_frames([Id3v2Frame::text(*b"TIT2", "Morning")]);
 /// let audio = AudioBuf::from_mono(SampleRate::HZ_96000, &[0.5f32; 9600]);
 /// let mut options = ExportOptions::new(format);
-/// options.rate(SampleRate::HZ_48000);
+/// options.sample_rate(SampleRate::HZ_48000);
 /// let (file, _) = options.export(Cursor::new(Vec::new()), &audio)?;
 /// # assert_eq!(tutti_export::tutti_mp3::decode(&file.into_inner())?.frames().get(), 4800);
 /// # Ok::<(), Box<dyn std::error::Error>>(())

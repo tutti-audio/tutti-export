@@ -35,11 +35,12 @@ impl PeakLimiter {
 
     /// Creates a limiter, or returns `None` if it does not support the sample rate.
     pub(crate) fn new(spec: SignalSpec, max_true_peak: Db) -> Option<Self> {
-        if spec.rate.get() > MAX_RATE {
+        if spec.sample_rate.get() > MAX_RATE {
             return None;
         }
         let channels = spec.channels.channels();
-        let mut limiter = Limiter::true_peak(channels, spec.rate, Lookahead::DEFAULT).ok()?;
+        let mut limiter =
+            Limiter::true_peak(channels, spec.sample_rate, Lookahead::DEFAULT).ok()?;
         // With the same threshold, audio below the maximum is not changed.
         limiter
             .retarget(&LimiterControls {
