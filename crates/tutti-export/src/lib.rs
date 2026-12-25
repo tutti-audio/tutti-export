@@ -6,6 +6,8 @@ mod export_options;
 mod exporter;
 mod file_writer;
 mod format;
+mod measurement;
+mod normalization;
 mod processor;
 mod processor_options;
 mod resampler;
@@ -17,6 +19,8 @@ pub use format::{
     AiffOptions, AiffSampleFormat, FlacOptions, FlacSampleFormat, Format, VorbisOptions,
     WavOptions, WavSampleFormat,
 };
+pub use measurement::{Levels, LoudnessError, Measurement};
+pub use normalization::{Adjustment, Normalization, NormalizationError};
 pub use processor::{ProcessError, Processor};
 pub use processor_options::{ConvertError, ProcessorOptions, SpecError};
 pub use sample::RenderSample;

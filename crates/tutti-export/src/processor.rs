@@ -304,7 +304,9 @@ impl<F: RenderSample> Processor<F> {
 }
 
 /// Returns the frame and the channel of the first sample that is not a number or too large.
-fn find_invalid_sample<F: Float>(block: &Planes<'_, F>) -> Option<(usize, ChannelIndex)> {
+pub(crate) fn find_invalid_sample<F: Float>(
+    block: &Planes<'_, F>,
+) -> Option<(usize, ChannelIndex)> {
     let max = F::from_f64(MAX_ABSOLUTE_VALUE);
     // This is false for a number that is not one.
     let is_valid = |sample: &F| -max <= *sample && *sample <= max;
