@@ -4,10 +4,12 @@
 
 mod export_options;
 mod exporter;
+mod fades;
 mod file_writer;
 mod format;
 mod measurement;
 mod normalization;
+mod output;
 mod positions;
 mod processor;
 mod processor_options;
@@ -25,6 +27,8 @@ pub use normalization::{Adjustment, Normalization, NormalizationError};
 pub use processor::{ProcessError, Processor};
 pub use processor_options::{ConvertError, ProcessorOptions, SpecError};
 pub use sample::RenderSample;
+#[doc(no_inline)]
+pub use tutti_dsp_interpolation::FadeLaw;
 #[doc(no_inline)]
 pub use tutti_dsp_quantization::DitherShape;
 // The metadata of each format has its own types.

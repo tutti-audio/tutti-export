@@ -47,7 +47,8 @@ For other encoders, `ProcessorOptions` and `Processor` do the conversion without
 3. **Sample rate:** resampled by [`rubato`](https://crates.io/crates/rubato). Both rates must be whole numbers of hertz if they are different.
 4. **Range:** cut after resampling, so that its ends have the influence of the audio around it.
 5. **Gain:** applied to all channels. `Measurement` and `Levels` measure loudness and true peaks by ITU-R BS.1770-5, and `Normalization` returns the gain for a target, also for a group of files.
-6. **Samples:** for integers, dither is added and the samples are rounded, by [`Quantizer`](https://github.com/tutti-audio/tutti-dsp). The channels are in the order that the format requires. The only pair of side speakers becomes back speakers in an Ogg Vorbis file, which has no side speakers in such a layout.
+6. **Fades:** optional, at the start and the end of the file.
+7. **Samples:** for integers, dither is added and the samples are rounded, by [`Quantizer`](https://github.com/tutti-audio/tutti-dsp). The channels are in the order that the format requires. The only pair of side speakers becomes back speakers in an Ogg Vorbis file, which has no side speakers in such a layout.
 
 ## Metadata
 

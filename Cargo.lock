@@ -676,6 +676,7 @@ dependencies = [
  "tutti-aiff",
  "tutti-buffers",
  "tutti-dsp-dynamics",
+ "tutti-dsp-interpolation",
  "tutti-dsp-quantization",
  "tutti-dsp-spatial",
  "tutti-flac",

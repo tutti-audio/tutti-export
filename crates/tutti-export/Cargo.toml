@@ -27,6 +27,8 @@ tutti-wav.workspace = true
 tutti-buffers = { workspace = true, features = ["audioadapter"] }
 # The meters of the loudness and the true peak.
 tutti-dsp-dynamics.workspace = true
+# The curves of the fades.
+tutti-dsp-interpolation.workspace = true
 # The conversion to the samples of a file, with dither.
 tutti-dsp-quantization.workspace = true
 # The conversion between channel maps.
