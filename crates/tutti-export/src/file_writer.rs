@@ -6,7 +6,10 @@ use tutti_buffers::{I24, Interleaved, InterleavedMut, Sample, SignalSpec};
 use tutti_dsp_quantization::Quantizer;
 use tutti_units::{Frame, Samples};
 
-use crate::{AiffSampleFormat, ExportError, FlacSampleFormat, Format, WavSampleFormat};
+use crate::{
+    AiffOptions, AiffSampleFormat, ExportError, FlacOptions, FlacSampleFormat, Format, WavOptions,
+    WavSampleFormat,
+};
 
 /// A writer with a buffer for its samples.
 pub(crate) struct Buffered<T, S> {
@@ -20,6 +23,9 @@ pub(crate) trait SampleWriter<S: Sample>: Sized {
     type Inner;
 
     fn encode(&mut self, block: Interleaved<'_, S>) -> Result<(), ExportError>;
+
+    /// Replaces the metadata by that of `format` if it is written after the samples.
+    fn set_metadata(&mut self, format: &Format) -> Result<(), ExportError>;
     fn finish(self) -> Result<Self::Inner, ExportError>;
 }
 
@@ -44,8 +50,42 @@ convert_error! {
     vorbis_error: tutti_vorbis, Vorbis;
 }
 
+/// Sets the metadata of an encoder or a writer, which have the same methods.
+macro_rules! set_wav_metadata {
+    ($target:expr, $options:expr) => {{
+        let options: &WavOptions = $options;
+        $target.set_markers(&options.markers)?;
+        $target.set_info(&options.info)?;
+        if let Some(instrument) = &options.instrument {
+            $target.set_instrument(instrument)?;
+        }
+        if let Some(extension) = &options.broadcast_extension {
+            $target.set_broadcast_extension(extension)?;
+        }
+    }};
+}
+
+/// Sets the metadata of an encoder or a writer, which have the same methods.
+macro_rules! set_aiff_metadata {
+    ($target:expr, $options:expr) => {{
+        let options: &AiffOptions = $options;
+        $target.set_markers(&options.markers)?;
+        $target.set_text_chunks(&options.text_chunks)?;
+        if let Some(instrument) = &options.instrument {
+            $target.set_instrument(instrument)?;
+        }
+    }};
+}
+
+/// A FLAC file has its metadata before the samples.
+macro_rules! no_metadata {
+    ($target:expr, $options:expr) => {{
+        let _: &FlacOptions = $options;
+    }};
+}
+
 macro_rules! impl_sample_writer {
-    ($($format:ident, $sample_trait:ident, $convert_error:ident;)*) => {
+    ($($format:ident, $sample_trait:ident, $convert_error:ident, $variant:ident, $set_metadata:ident;)*) => {
         $(
             impl<W: Write + Seek, S: $format::$sample_trait> SampleWriter<S>
                 for $format::Writer<W, S>
@@ -54,6 +94,13 @@ macro_rules! impl_sample_writer {
 
                 fn encode(&mut self, block: Interleaved<'_, S>) -> Result<(), ExportError> {
                     $format::Writer::encode(self, block).map_err($convert_error)
+                }
+
+                fn set_metadata(&mut self, format: &Format) -> Result<(), ExportError> {
+                    if let Format::$variant(options) = format {
+                        $set_metadata!(self, options);
+                    }
+                    Ok(())
                 }
 
                 fn finish(self) -> Result<W, ExportError> {
@@ -65,9 +112,9 @@ macro_rules! impl_sample_writer {
 }
 
 impl_sample_writer! {
-    tutti_wav, WavSample, wav_error;
-    tutti_aiff, AiffSample, aiff_error;
-    tutti_flac, FlacSample, flac_error;
+    tutti_wav, WavSample, wav_error, Wav, set_wav_metadata;
+    tutti_aiff, AiffSample, aiff_error, Aiff, set_aiff_metadata;
+    tutti_flac, FlacSample, flac_error, Flac, no_metadata;
 }
 
 impl<W: Write> SampleWriter<f32> for tutti_vorbis::Writer<W> {
@@ -75,6 +122,11 @@ impl<W: Write> SampleWriter<f32> for tutti_vorbis::Writer<W> {
 
     fn encode(&mut self, block: Interleaved<'_, f32>) -> Result<(), ExportError> {
         tutti_vorbis::Writer::encode(self, block).map_err(vorbis_error)
+    }
+
+    fn set_metadata(&mut self, _: &Format) -> Result<(), ExportError> {
+        // The metadata precedes the samples.
+        Ok(())
     }
 
     fn finish(self) -> Result<W, ExportError> {
@@ -127,6 +179,13 @@ macro_rules! file_writer {
                 }
             }
 
+            /// Replaces the metadata by that of `format` if it is written after the samples.
+            pub(crate) fn set_metadata(&mut self, format: &Format) -> Result<(), ExportError> {
+                match self {
+                    $(Self::$variant(writer) => writer.writer.set_metadata(format),)*
+                }
+            }
+
             /// Completes the file and returns the inner writer.
             pub(crate) fn finish(self) -> Result<W, ExportError> {
                 match self {
@@ -171,37 +230,43 @@ impl<W: Write + Seek> FileWriter<W> {
             return Err(ExportError::NotEmpty);
         }
         Ok(match format {
-            Format::Wav(options) => {
-                let rf64 = options.allows_rf64;
-                match options.sample_format {
-                    WavSampleFormat::U8 => Self::WavU8(wav(writer, spec, len, rf64)?),
-                    WavSampleFormat::I16 => Self::WavI16(wav(writer, spec, len, rf64)?),
-                    WavSampleFormat::I24 => Self::WavI24(wav(writer, spec, len, rf64)?),
-                    WavSampleFormat::I32 => Self::WavI32(wav(writer, spec, len, rf64)?),
-                    WavSampleFormat::F32 => Self::WavF32(wav(writer, spec, len, rf64)?),
-                    WavSampleFormat::F64 => Self::WavF64(wav(writer, spec, len, rf64)?),
-                }
-            }
+            Format::Wav(options) => match options.sample_format {
+                WavSampleFormat::U8 => Self::WavU8(wav(writer, spec, len, options)?),
+                WavSampleFormat::I16 => Self::WavI16(wav(writer, spec, len, options)?),
+                WavSampleFormat::I24 => Self::WavI24(wav(writer, spec, len, options)?),
+                WavSampleFormat::I32 => Self::WavI32(wav(writer, spec, len, options)?),
+                WavSampleFormat::F32 => Self::WavF32(wav(writer, spec, len, options)?),
+                WavSampleFormat::F64 => Self::WavF64(wav(writer, spec, len, options)?),
+            },
             Format::Aiff(options) => match options.sample_format {
-                AiffSampleFormat::I8 => Self::AiffI8(aiff(writer, spec, len)?),
-                AiffSampleFormat::I16 => Self::AiffI16(aiff(writer, spec, len)?),
-                AiffSampleFormat::I24 => Self::AiffI24(aiff(writer, spec, len)?),
-                AiffSampleFormat::I32 => Self::AiffI32(aiff(writer, spec, len)?),
-                AiffSampleFormat::F32 => Self::AiffF32(aiff(writer, spec, len)?),
-                AiffSampleFormat::F64 => Self::AiffF64(aiff(writer, spec, len)?),
+                AiffSampleFormat::I8 => Self::AiffI8(aiff(writer, spec, len, options)?),
+                AiffSampleFormat::I16 => Self::AiffI16(aiff(writer, spec, len, options)?),
+                AiffSampleFormat::I24 => Self::AiffI24(aiff(writer, spec, len, options)?),
+                AiffSampleFormat::I32 => Self::AiffI32(aiff(writer, spec, len, options)?),
+                AiffSampleFormat::F32 => Self::AiffF32(aiff(writer, spec, len, options)?),
+                AiffSampleFormat::F64 => Self::AiffF64(aiff(writer, spec, len, options)?),
             },
             Format::Vorbis(options) => {
-                let writer = tutti_vorbis::Writer::new(writer, spec, options.quality)
+                let writer = tutti_vorbis::EncoderOptions::new()
+                    .quality(options.quality)
+                    .comment_fields(&options.comment_fields)?
+                    .writer(writer, spec)
                     .map_err(tutti_vorbis::EncodeError::from)?;
                 Self::Vorbis(Buffered::new(writer))
             }
             Format::Flac(options) => {
-                let level = options.compression_level;
+                let mut encoder = tutti_flac::EncoderOptions::new();
+                encoder
+                    .compression_level(options.compression_level)
+                    .comment_fields(&options.comment_fields)?;
+                for picture in &options.pictures {
+                    encoder.picture(picture)?;
+                }
                 match options.sample_format {
-                    FlacSampleFormat::I8 => Self::FlacI8(flac(writer, spec, len, level)?),
-                    FlacSampleFormat::I16 => Self::FlacI16(flac(writer, spec, len, level)?),
-                    FlacSampleFormat::I24 => Self::FlacI24(flac(writer, spec, len, level)?),
-                    FlacSampleFormat::I32 => Self::FlacI32(flac(writer, spec, len, level)?),
+                    FlacSampleFormat::I8 => Self::FlacI8(flac(writer, spec, len, &encoder)?),
+                    FlacSampleFormat::I16 => Self::FlacI16(flac(writer, spec, len, &encoder)?),
+                    FlacSampleFormat::I24 => Self::FlacI24(flac(writer, spec, len, &encoder)?),
+                    FlacSampleFormat::I32 => Self::FlacI32(flac(writer, spec, len, &encoder)?),
                 }
             }
         })
@@ -213,29 +278,44 @@ fn wav<W: Write + Seek, S: tutti_wav::WavSample>(
     writer: W,
     spec: SignalSpec,
     len: Option<Frame>,
-    allows_rf64: bool,
+    options: &WavOptions,
 ) -> Result<Buffered<tutti_wav::Writer<W, S>, S>, ExportError> {
-    let encoder = tutti_wav::Encoder::<S>::new(spec).map_err(tutti_wav::EncodeError::from)?;
-    let fits = len.map(|len| check_len(len, encoder.remaining_frames()));
-    let writer = match fits {
-        Some(Ok(())) => tutti_wav::Writer::new(writer, spec),
-        _ if allows_rf64 => tutti_wav::Writer::new_rf64(writer, spec),
-        Some(Err(error)) => return Err(error),
-        None => tutti_wav::Writer::new(writer, spec),
+    // The encoder checks everything before the writer writes the header.
+    let check = |is_rf64: bool| -> Result<(), ExportError> {
+        let encoder = if is_rf64 {
+            tutti_wav::Encoder::<S>::new_rf64(spec)
+        } else {
+            tutti_wav::Encoder::<S>::new(spec)
+        };
+        let mut encoder = encoder.map_err(tutti_wav::EncodeError::from)?;
+        set_wav_metadata!(encoder, options);
+        len.map_or(Ok(()), |len| check_len(len, encoder.remaining_frames()))
     };
-    Ok(Buffered::new(writer.map_err(wav_error)?))
+    let is_rf64 = options.allows_rf64 && (len.is_none() || check(false).is_err());
+    check(is_rf64)?;
+    let writer = if is_rf64 {
+        tutti_wav::Writer::new_rf64(writer, spec)
+    } else {
+        tutti_wav::Writer::new(writer, spec)
+    };
+    let mut writer = writer.map_err(wav_error)?;
+    set_wav_metadata!(writer, options);
+    Ok(Buffered::new(writer))
 }
 
 fn aiff<W: Write + Seek, S: tutti_aiff::AiffSample>(
     writer: W,
     spec: SignalSpec,
     len: Option<Frame>,
+    options: &AiffOptions,
 ) -> Result<Buffered<tutti_aiff::Writer<W, S>, S>, ExportError> {
-    let encoder = tutti_aiff::Encoder::<S>::new(spec).map_err(tutti_aiff::EncodeError::from)?;
+    let mut encoder = tutti_aiff::Encoder::<S>::new(spec).map_err(tutti_aiff::EncodeError::from)?;
+    set_aiff_metadata!(encoder, options);
     if let Some(len) = len {
         check_len(len, encoder.remaining_frames())?;
     }
-    let writer = tutti_aiff::Writer::new(writer, spec).map_err(aiff_error)?;
+    let mut writer = tutti_aiff::Writer::new(writer, spec).map_err(aiff_error)?;
+    set_aiff_metadata!(writer, options);
     Ok(Buffered::new(writer))
 }
 
@@ -243,13 +323,15 @@ fn flac<W: Write + Seek, S: tutti_flac::FlacSample>(
     writer: W,
     spec: SignalSpec,
     len: Option<Frame>,
-    level: tutti_flac::CompressionLevel,
+    options: &tutti_flac::EncoderOptions,
 ) -> Result<Buffered<tutti_flac::Writer<W, S>, S>, ExportError> {
-    let encoder = tutti_flac::Encoder::<S>::new(spec).map_err(tutti_flac::EncodeError::from)?;
+    let encoder = options
+        .encoder::<S>(spec)
+        .map_err(tutti_flac::EncodeError::from)?;
     if let Some(len) = len {
         check_len(len, encoder.remaining_frames())?;
     }
-    let writer = tutti_flac::Writer::with_compression_level(writer, spec, level);
+    let writer = options.writer(writer, spec);
     Ok(Buffered::new(writer.map_err(flac_error)?))
 }
 

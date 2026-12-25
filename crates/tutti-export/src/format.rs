@@ -69,16 +69,49 @@ pub enum FlacSampleFormat {
 }
 
 /// The settings of a WAV file.
+///
+/// # Examples
+///
+/// The positions of markers are those in the audio to export:
+///
+/// ```
+/// use std::io::Cursor;
+///
+/// use tutti_buffers::AudioBuf;
+/// use tutti_export::tutti_wav::{InfoId, InfoText, Marker, Markers};
+/// use tutti_export::{ExportOptions, WavOptions, WavSampleFormat};
+/// use tutti_units::{Frame, SampleRate};
+///
+/// let title = InfoText { id: InfoId::NAME, text: b"Morning".to_vec() };
+/// let format = WavOptions::new(WavSampleFormat::I24)
+///     .info([title])
+///     .markers([Marker::new(Frame::new(7200), "Verse")]);
+/// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 9600]);
+/// let mut options = ExportOptions::new(format);
+/// options.range(Frame::new(2400)..).rate(SampleRate::HZ_96000);
+/// let (file, _) = options.export(Cursor::new(Vec::new()), &audio)?;
+///
+/// let markers = Markers::parse(&file.into_inner())?.expect("the file has markers");
+/// assert_eq!(markers.markers, [Marker::new(Frame::new(9600), "Verse")]);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 pub struct WavOptions {
     pub(crate) sample_format: WavSampleFormat,
     pub(crate) allows_rf64: bool,
+    pub(crate) markers: Vec<tutti_wav::Marker>,
+    pub(crate) instrument: Option<tutti_wav::Instrument>,
+    pub(crate) broadcast_extension: Option<Box<tutti_wav::BroadcastExtension>>,
+    pub(crate) info: Vec<tutti_wav::InfoText>,
 }
 
 /// The settings of an AIFF file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AiffOptions {
     pub(crate) sample_format: AiffSampleFormat,
+    pub(crate) markers: Vec<tutti_aiff::Marker>,
+    pub(crate) instrument: Option<tutti_aiff::Instrument>,
+    pub(crate) text_chunks: tutti_aiff::TextChunks,
 }
 
 /// The settings of a FLAC file.
@@ -86,6 +119,8 @@ pub struct AiffOptions {
 pub struct FlacOptions {
     pub(crate) sample_format: FlacSampleFormat,
     pub(crate) compression_level: CompressionLevel,
+    pub(crate) comment_fields: Vec<tutti_flac::CommentField>,
+    pub(crate) pictures: Vec<tutti_flac::Picture>,
 }
 
 /// The settings of an Ogg Vorbis file.
@@ -108,6 +143,7 @@ pub struct FlacOptions {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VorbisOptions {
     pub(crate) quality: Quality,
+    pub(crate) comment_fields: Vec<tutti_vorbis::CommentField>,
 }
 
 impl WavOptions {
@@ -117,6 +153,10 @@ impl WavOptions {
         Self {
             sample_format,
             allows_rf64: true,
+            markers: Vec::new(),
+            instrument: None,
+            broadcast_extension: None,
+            info: Vec::new(),
         }
     }
 
@@ -127,13 +167,103 @@ impl WavOptions {
         self.allows_rf64 = allows_rf64;
         self
     }
+
+    /// Sets the markers, instead of any previous ones.
+    ///
+    /// The positions are frames of the audio to export, without its latency, as those of
+    /// [`ExportOptions::range`](crate::ExportOptions::range). They become the positions in the file.
+    /// They are rounded up to whole frames.
+    ///
+    /// Markers outside the file are left out, but one at its end is not. A region is limited to its
+    /// part in the file, and is left out if it has none.
+    /// [`Report::omitted_markers`](crate::Report::omitted_markers) is the number of those that are left
+    /// out.
+    #[must_use]
+    pub fn markers(mut self, markers: impl Into<Vec<tutti_wav::Marker>>) -> Self {
+        self.markers = markers.into();
+        self
+    }
+
+    /// Sets the instrument, which has the pitch and the loops for a sampler.
+    ///
+    /// The positions of its loops are frames of the audio to export, as those of the
+    /// [`markers`](Self::markers). A loop that is not completely in the file is left out, and counts in
+    /// [`Report::omitted_loops`](crate::Report::omitted_loops).
+    ///
+    /// If the sample rate changes, the ends of the loops are rounded up to whole frames, which can be
+    /// audible in short loops. Their [`fraction`](tutti_wav::Loop::fraction) becomes 0.
+    #[must_use]
+    pub fn instrument(mut self, instrument: tutti_wav::Instrument) -> Self {
+        self.instrument = Some(instrument);
+        self
+    }
+
+    /// Sets the broadcast extension, which has the origin of the recording and its position on a
+    /// timeline.
+    ///
+    /// Its [`time_reference`](tutti_wav::BroadcastExtension::time_reference) is the position of the
+    /// first frame of the audio to export after the latency, at the sample rate of that audio. The
+    /// file has the position of its own first frame, at its own rate.
+    #[must_use]
+    pub fn broadcast_extension(mut self, extension: tutti_wav::BroadcastExtension) -> Self {
+        self.broadcast_extension = Some(Box::new(extension));
+        self
+    }
+
+    /// Sets the texts that describe the file, such as its title, instead of any previous ones.
+    #[must_use]
+    pub fn info(mut self, texts: impl Into<Vec<tutti_wav::InfoText>>) -> Self {
+        self.info = texts.into();
+        self
+    }
 }
 
 impl AiffOptions {
     /// Creates the settings of a file with the given samples.
     #[must_use]
     pub fn new(sample_format: AiffSampleFormat) -> Self {
-        Self { sample_format }
+        Self {
+            sample_format,
+            markers: Vec::new(),
+            instrument: None,
+            text_chunks: tutti_aiff::TextChunks::default(),
+        }
+    }
+
+    /// Sets the markers, instead of any previous ones.
+    ///
+    /// The positions are frames of the audio to export, without its latency, as those of
+    /// [`ExportOptions::range`](crate::ExportOptions::range). They become the positions in the file.
+    /// They are rounded up to whole frames.
+    ///
+    /// Markers outside the file are left out, but one at its end is not.
+    /// [`Report::omitted_markers`](crate::Report::omitted_markers) is the number of those that are left
+    /// out.
+    #[must_use]
+    pub fn markers(mut self, markers: impl Into<Vec<tutti_aiff::Marker>>) -> Self {
+        self.markers = markers.into();
+        self
+    }
+
+    /// Sets the instrument, which has the pitch and the loops for a sampler.
+    ///
+    /// The positions of its loops are frames of the audio to export, as those of the
+    /// [`markers`](Self::markers). A loop that is not completely in the file is left out, and counts in
+    /// [`Report::omitted_loops`](crate::Report::omitted_loops).
+    ///
+    /// If the sample rate changes, the ends of the loops are rounded up to whole frames, which can be
+    /// audible in short loops.
+    #[must_use]
+    pub fn instrument(mut self, instrument: tutti_aiff::Instrument) -> Self {
+        self.instrument = Some(instrument);
+        self
+    }
+
+    /// Sets the texts that describe the file, such as its name, instead of any previous ones.
+    #[must_use]
+    pub fn text_chunks(mut self, texts: tutti_aiff::TextChunks) -> Self {
+        self.text_chunks = texts;
+        self
     }
 }
 
@@ -144,6 +274,8 @@ impl FlacOptions {
         Self {
             sample_format,
             compression_level: CompressionLevel::default(),
+            comment_fields: Vec::new(),
+            pictures: Vec::new(),
         }
     }
 
@@ -151,6 +283,20 @@ impl FlacOptions {
     #[must_use]
     pub fn compression_level(mut self, level: CompressionLevel) -> Self {
         self.compression_level = level;
+        self
+    }
+
+    /// Sets the texts that describe the file, such as its title, instead of any previous ones.
+    #[must_use]
+    pub fn comment_fields(mut self, fields: impl Into<Vec<tutti_flac::CommentField>>) -> Self {
+        self.comment_fields = fields.into();
+        self
+    }
+
+    /// Sets the pictures, such as the front cover, instead of any previous ones.
+    #[must_use]
+    pub fn pictures(mut self, pictures: impl Into<Vec<tutti_flac::Picture>>) -> Self {
+        self.pictures = pictures.into();
         self
     }
 }
@@ -166,6 +312,14 @@ impl VorbisOptions {
     #[must_use]
     pub fn quality(mut self, quality: Quality) -> Self {
         self.quality = quality;
+        self
+    }
+
+    /// Sets the texts that describe the file, such as its title, and its pictures, instead of any
+    /// previous ones.
+    #[must_use]
+    pub fn comment_fields(mut self, fields: impl Into<Vec<tutti_vorbis::CommentField>>) -> Self {
+        self.comment_fields = fields.into();
         self
     }
 }

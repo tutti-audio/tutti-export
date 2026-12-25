@@ -10,6 +10,7 @@ use tutti_dsp_spatial::Fold;
 use tutti_units::{Frame, Samples};
 
 use crate::RenderSample;
+use crate::positions::Positions;
 use crate::resampler::{Ratio, Resampler};
 
 /// The number of frames to convert at a time.
@@ -182,6 +183,26 @@ impl<F: RenderSample> Processor<F> {
         let end = self.end.unwrap_or(audio_len).min(audio_len);
         let start = self.ratio.output_position(self.start);
         Frame::new(self.ratio.output_position(end).saturating_sub(start))
+    }
+
+    /// Returns the positions of the input in the output. They have no end if the range has none.
+    pub(crate) fn positions(&self) -> Positions {
+        Positions {
+            ratio: self.ratio,
+            start: self.start,
+            end: self.end,
+            is_open: self.end.is_none(),
+        }
+    }
+
+    /// Returns the positions of the input in the output, if there is no more input. They are only
+    /// valid if [`finish`](Self::finish) returns no error.
+    pub(crate) fn final_positions(&self) -> Positions {
+        let audio_len = self.position.saturating_sub(self.latency);
+        Positions {
+            end: Some(self.end.unwrap_or(audio_len)),
+            ..self.positions()
+        }
     }
 
     /// Returns the number of output frames, or `None` if the range has no end.

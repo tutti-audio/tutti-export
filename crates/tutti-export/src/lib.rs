@@ -8,6 +8,7 @@ mod file_writer;
 mod format;
 mod measurement;
 mod normalization;
+mod positions;
 mod processor;
 mod processor_options;
 mod resampler;
@@ -26,7 +27,10 @@ pub use processor_options::{ConvertError, ProcessorOptions, SpecError};
 pub use sample::RenderSample;
 #[doc(no_inline)]
 pub use tutti_dsp_quantization::DitherShape;
+// The metadata of each format has its own types.
 #[doc(no_inline)]
 pub use tutti_flac::CompressionLevel;
 #[doc(no_inline)]
 pub use tutti_vorbis::Quality;
+#[doc(no_inline)]
+pub use {tutti_aiff, tutti_flac, tutti_vorbis, tutti_wav};
