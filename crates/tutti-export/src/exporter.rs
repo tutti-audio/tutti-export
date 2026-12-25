@@ -3,11 +3,10 @@
 use std::fmt;
 use std::io::{self, Seek, Write};
 
-use tutti_buffers::{Float, Interleaved, Planes, SignalSpec};
-use tutti_dsp_quantization::Quantizer;
+use tutti_buffers::{Planes, SignalSpec};
 use tutti_units::{Db, Frame};
 
-use crate::file_writer::FileWriter;
+use crate::output::Output;
 use crate::positions::Omitted;
 use crate::{Format, ProcessError, Processor, RenderSample, SpecError};
 
@@ -48,20 +47,10 @@ pub struct Exporter<W, F: RenderSample> {
     processor: Processor<F>,
     /// The channels and sample rate of the file.
     spec: SignalSpec,
-    /// The index in the output of the processor for each channel of the file.
-    order: Vec<usize>,
-    /// The factor of all samples.
-    gain: f64,
-    /// The samples are quantized as `f64`, because `f32` is too coarse for the dither of more than 16
-    /// bits.
-    quantizer: Quantizer<f64>,
-    samples: Vec<f64>,
-    writer: FileWriter<W>,
+    output: Output<W>,
     /// The format with the positions in the input, if the end of the range is not known.
     unfinished_format: Option<Format>,
     omitted: Omitted,
-    output_frames: u64,
-    clipped_samples: u64,
     has_failed: bool,
 }
 
@@ -143,29 +132,19 @@ pub enum ExportError {
 }
 
 impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
-    #[expect(clippy::too_many_arguments, reason = "only the options call this")]
     pub(crate) fn new(
         processor: Processor<F>,
         spec: SignalSpec,
-        order: Vec<usize>,
-        gain: f64,
-        quantizer: Quantizer<f64>,
-        writer: FileWriter<W>,
+        output: Output<W>,
         unfinished_format: Option<Format>,
         omitted: Omitted,
     ) -> Self {
         Self {
             processor,
             spec,
-            order,
-            gain,
-            quantizer,
-            samples: Vec::new(),
-            writer,
+            output,
             unfinished_format,
             omitted,
-            output_frames: 0,
-            clipped_samples: 0,
             has_failed: false,
         }
     }
@@ -192,16 +171,7 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
         loop {
             let end = frames.min(start + FRAMES_PER_BLOCK);
             let converted = self.processor.process(block.slice(start..end))?;
-            encode(
-                converted,
-                &self.order,
-                self.gain,
-                &mut self.samples,
-                &mut self.quantizer,
-                &mut self.writer,
-                &mut self.output_frames,
-                &mut self.clipped_samples,
-            )?;
+            self.output.write(converted)?;
             if end == frames {
                 break;
             }
@@ -229,29 +199,21 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
         let input_frames = self.processor.position();
         let positions = self.processor.final_positions();
         let rest = self.processor.finish()?;
-        encode(
-            rest.as_interleaved(),
-            &self.order,
-            self.gain,
-            &mut self.samples,
-            &mut self.quantizer,
-            &mut self.writer,
-            &mut self.output_frames,
-            &mut self.clipped_samples,
-        )?;
-        if let Some(format) = &self.unfinished_format {
-            let (format, omitted) = positions.convert(format);
-            self.writer.set_metadata(&format)?;
+        let format = self.unfinished_format.map(|format| {
+            let (format, omitted) = positions.convert(&format);
             self.omitted = omitted;
-        }
+            format
+        });
+        let (writer, output_frames, clipped_samples) =
+            self.output.finish(rest.as_interleaved(), format.as_ref())?;
         let report = Report {
             input_frames,
-            output_frames: Frame::new(self.output_frames),
-            clipped_samples: self.clipped_samples,
+            output_frames: Frame::new(output_frames),
+            clipped_samples,
             omitted_markers: self.omitted.markers,
             omitted_loops: self.omitted.loops,
         };
-        Ok((self.writer.finish()?, report))
+        Ok((writer, report))
     }
 }
 
@@ -282,40 +244,13 @@ impl<W, F: RenderSample> Exporter<W, F> {
     }
 }
 
-/// Moves the channels of `converted` to the order of the file, applies the gain, quantizes the
-/// samples and writes them.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the fields are borrowed separately"
-)]
-fn encode<W: Write + Seek, F: Float>(
-    converted: Interleaved<'_, F>,
-    order: &[usize],
-    gain: f64,
-    samples: &mut Vec<f64>,
-    quantizer: &mut Quantizer<f64>,
-    writer: &mut FileWriter<W>,
-    output_frames: &mut u64,
-    clipped_samples: &mut u64,
-) -> Result<(), ExportError> {
-    samples.clear();
-    for frame in converted.iter() {
-        samples.extend(order.iter().map(|&channel| frame[channel].to_f64() * gain));
-    }
-    let block = Interleaved::new(samples, converted.channels())
-        .expect("the block has the samples of `converted`");
-    *clipped_samples += writer.encode(block, quantizer)?;
-    *output_frames += converted.frames().get() as u64;
-    Ok(())
-}
-
 impl<W, F: RenderSample> fmt::Debug for Exporter<W, F> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Exporter")
             .field("processor", &self.processor)
-            .field("output_frames", &self.output_frames)
-            .field("clipped_samples", &self.clipped_samples)
+            .field("output_frames", &self.output.frames)
+            .field("clipped_samples", &self.output.clipped_samples)
             .finish_non_exhaustive()
     }
 }

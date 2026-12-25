@@ -4,11 +4,14 @@ use std::io::{Seek, Write};
 use std::ops::RangeBounds;
 
 use tutti_buffers::{AudioBuf, ChannelMap, SignalSpec};
+use tutti_dsp_interpolation::FadeLaw;
 use tutti_dsp_quantization::{DitherShape, Quantizer};
 use tutti_units::{Db, Frame, SampleRate, Samples};
 
+use crate::fades::{Fade, FadeIn, FadeOut};
 use crate::file_writer::FileWriter;
 use crate::normalization::MAX_GAIN;
+use crate::output::Output;
 use crate::{ExportError, Exporter, Format, ProcessorOptions, RenderSample, Report};
 
 /// Options for how an [`Exporter`] converts audio and writes it to a file.
@@ -37,6 +40,8 @@ pub struct ExportOptions {
     format: Format,
     processor: ProcessorOptions,
     gain: Db,
+    fade_in: Option<Fade>,
+    fade_out: Option<Fade>,
     dither: Option<DitherShape>,
     seed: u64,
 }
@@ -50,6 +55,8 @@ impl ExportOptions {
             format: format.into(),
             processor: ProcessorOptions::new(),
             gain: Db::UNITY,
+            fade_in: None,
+            fade_out: None,
             dither: Some(DitherShape::Triangular),
             seed: 0,
         }
@@ -101,6 +108,24 @@ impl ExportOptions {
         self
     }
 
+    /// Fades the start of the file in. `len` is the length of the fade in frames of the input. A length
+    /// of 0 is no fade, which is the default. If the file is shorter, it has only the start of the
+    /// fade, because its length is not known when the fade starts.
+    pub fn fade_in(&mut self, len: Samples, law: FadeLaw) -> &mut Self {
+        self.fade_in = Some(Fade { len, law });
+        self
+    }
+
+    /// Fades the end of the file out. `len` is the length of the fade in frames of the input. A length
+    /// of 0 is no fade, which is the default. If the file is shorter, the fade has the length of the
+    /// file.
+    ///
+    /// The exporter keeps the frames of the fade in memory until the audio ends.
+    pub fn fade_out(&mut self, len: Samples, law: FadeLaw) -> &mut Self {
+        self.fade_out = Some(Fade { len, law });
+        self
+    }
+
     /// Sets the noise that is added before samples are rounded to integers, or `None` for no noise.
     /// The default is [`DitherShape::Triangular`].
     ///
@@ -146,18 +171,37 @@ impl ExportOptions {
         let (channels, order) = self.format.file_order(spec.channels);
         spec.channels = channels;
         let len = processor.range_len();
-        let quantizer = Quantizer::new(channels.channels(), self.dither, self.seed);
-        let (format, omitted) = processor.positions().convert(&self.format);
+        let positions = processor.positions();
+        let convert_fade = |fade: Fade| Fade {
+            len: positions.fade_len(fade.len),
+            ..fade
+        };
+        let count = channels.channels();
+        let quantizer = Quantizer::new(count, self.dither, self.seed);
+        let (format, omitted) = positions.convert(&self.format);
         let writer = FileWriter::create(writer, &format, spec, len)?;
         // Without an end, it is only known later which markers are in the file.
         let unfinished_format = len.is_none().then(|| self.format.clone());
+        let output = Output {
+            channels: count,
+            order,
+            gain: self.gain.to_amplitude().get(),
+            fade_in: self
+                .fade_in
+                .map(|fade| FadeIn::new(convert_fade(fade), count)),
+            fade_out: self
+                .fade_out
+                .map(|fade| FadeOut::new(convert_fade(fade), count)),
+            quantizer,
+            writer,
+            samples: Vec::new(),
+            frames: 0,
+            clipped_samples: 0,
+        };
         Ok(Exporter::new(
             processor,
             spec,
-            order,
-            self.gain.to_amplitude().get(),
-            quantizer,
-            writer,
+            output,
             unfinished_format,
             omitted,
         ))

@@ -35,6 +35,16 @@ impl Positions {
         self.ratio.output_position(frame) - self.ratio.output_position(self.start)
     }
 
+    /// Returns the length of a fade in the file. `FadeLaw` does not support `usize::MAX` frames.
+    pub(crate) fn fade_len(self, len: Samples) -> Samples {
+        let len = self.ratio.output_position(len.get() as u64);
+        Samples::new(
+            usize::try_from(len)
+                .unwrap_or(usize::MAX)
+                .min(usize::MAX - 1),
+        )
+    }
+
     /// Returns the part of a region that is in the file, or `None` if there is none. A region without
     /// frames can also be at the end of the file.
     fn region(self, position: Frame, len: Samples, max: u64) -> Option<(Frame, Samples)> {
