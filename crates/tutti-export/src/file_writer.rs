@@ -10,7 +10,8 @@ use crate::{AiffSampleFormat, ExportError, FlacSampleFormat, Format, WavSampleFo
 
 /// A writer with a buffer for its samples.
 pub(crate) struct Buffered<T, S> {
-    writer: T,
+    /// The writers have very different sizes.
+    writer: Box<T>,
     samples: Vec<S>,
 }
 
@@ -22,28 +23,41 @@ pub(crate) trait SampleWriter<S: Sample>: Sized {
     fn finish(self) -> Result<Self::Inner, ExportError>;
 }
 
-macro_rules! impl_sample_writer {
-    ($($format:ident, $sample_trait:ident, $error:ident, $convert:ident;)*) => {
+macro_rules! convert_error {
+    ($($function:ident: $format:ident, $variant:ident;)*) => {
         $(
-            fn $convert(error: $format::WriteError) -> ExportError {
+            fn $function(error: $format::WriteError) -> ExportError {
                 match error {
                     $format::WriteError::Io(error) => ExportError::Io(error),
-                    $format::WriteError::Encode(error) => ExportError::$error(error),
+                    $format::WriteError::Encode(error) => ExportError::$variant(error),
                     error => ExportError::Io(std::io::Error::other(error)),
                 }
             }
+        )*
+    };
+}
 
+convert_error! {
+    wav_error: tutti_wav, Wav;
+    aiff_error: tutti_aiff, Aiff;
+    flac_error: tutti_flac, Flac;
+    vorbis_error: tutti_vorbis, Vorbis;
+}
+
+macro_rules! impl_sample_writer {
+    ($($format:ident, $sample_trait:ident, $convert_error:ident;)*) => {
+        $(
             impl<W: Write + Seek, S: $format::$sample_trait> SampleWriter<S>
                 for $format::Writer<W, S>
             {
                 type Inner = W;
 
                 fn encode(&mut self, block: Interleaved<'_, S>) -> Result<(), ExportError> {
-                    $format::Writer::encode(self, block).map_err($convert)
+                    $format::Writer::encode(self, block).map_err($convert_error)
                 }
 
                 fn finish(self) -> Result<W, ExportError> {
-                    $format::Writer::finish(self).map_err($convert)
+                    $format::Writer::finish(self).map_err($convert_error)
                 }
             }
         )*
@@ -51,15 +65,27 @@ macro_rules! impl_sample_writer {
 }
 
 impl_sample_writer! {
-    tutti_wav, WavSample, Wav, wav_error;
-    tutti_aiff, AiffSample, Aiff, aiff_error;
-    tutti_flac, FlacSample, Flac, flac_error;
+    tutti_wav, WavSample, wav_error;
+    tutti_aiff, AiffSample, aiff_error;
+    tutti_flac, FlacSample, flac_error;
+}
+
+impl<W: Write> SampleWriter<f32> for tutti_vorbis::Writer<W> {
+    type Inner = W;
+
+    fn encode(&mut self, block: Interleaved<'_, f32>) -> Result<(), ExportError> {
+        tutti_vorbis::Writer::encode(self, block).map_err(vorbis_error)
+    }
+
+    fn finish(self) -> Result<W, ExportError> {
+        tutti_vorbis::Writer::finish(self).map_err(vorbis_error)
+    }
 }
 
 impl<S: Sample, T: SampleWriter<S>> Buffered<T, S> {
     fn new(writer: T) -> Self {
         Self {
-            writer,
+            writer: Box::new(writer),
             samples: Vec::new(),
         }
     }
@@ -83,10 +109,10 @@ impl<S: Sample, T: SampleWriter<S>> Buffered<T, S> {
 }
 
 macro_rules! file_writer {
-    ($($variant:ident: $format:ident, $sample:ty;)*) => {
+    ($($variant:ident: $writer:ty, $sample:ty;)*) => {
         /// A writer of any supported file.
         pub(crate) enum FileWriter<W> {
-            $($variant(Buffered<$format::Writer<W, $sample>, $sample>),)*
+            $($variant(Buffered<$writer, $sample>),)*
         }
 
         impl<W: Write + Seek> FileWriter<W> {
@@ -104,7 +130,7 @@ macro_rules! file_writer {
             /// Completes the file and returns the inner writer.
             pub(crate) fn finish(self) -> Result<W, ExportError> {
                 match self {
-                    $(Self::$variant(writer) => SampleWriter::finish(writer.writer),)*
+                    $(Self::$variant(writer) => SampleWriter::finish(*writer.writer),)*
                 }
             }
         }
@@ -112,22 +138,23 @@ macro_rules! file_writer {
 }
 
 file_writer! {
-    WavU8: tutti_wav, u8;
-    WavI16: tutti_wav, i16;
-    WavI24: tutti_wav, I24;
-    WavI32: tutti_wav, i32;
-    WavF32: tutti_wav, f32;
-    WavF64: tutti_wav, f64;
-    AiffI8: tutti_aiff, i8;
-    AiffI16: tutti_aiff, i16;
-    AiffI24: tutti_aiff, I24;
-    AiffI32: tutti_aiff, i32;
-    AiffF32: tutti_aiff, f32;
-    AiffF64: tutti_aiff, f64;
-    FlacI8: tutti_flac, i8;
-    FlacI16: tutti_flac, i16;
-    FlacI24: tutti_flac, I24;
-    FlacI32: tutti_flac, i32;
+    WavU8: tutti_wav::Writer<W, u8>, u8;
+    WavI16: tutti_wav::Writer<W, i16>, i16;
+    WavI24: tutti_wav::Writer<W, I24>, I24;
+    WavI32: tutti_wav::Writer<W, i32>, i32;
+    WavF32: tutti_wav::Writer<W, f32>, f32;
+    WavF64: tutti_wav::Writer<W, f64>, f64;
+    AiffI8: tutti_aiff::Writer<W, i8>, i8;
+    AiffI16: tutti_aiff::Writer<W, i16>, i16;
+    AiffI24: tutti_aiff::Writer<W, I24>, I24;
+    AiffI32: tutti_aiff::Writer<W, i32>, i32;
+    AiffF32: tutti_aiff::Writer<W, f32>, f32;
+    AiffF64: tutti_aiff::Writer<W, f64>, f64;
+    FlacI8: tutti_flac::Writer<W, i8>, i8;
+    FlacI16: tutti_flac::Writer<W, i16>, i16;
+    FlacI24: tutti_flac::Writer<W, I24>, I24;
+    FlacI32: tutti_flac::Writer<W, i32>, i32;
+    Vorbis: tutti_vorbis::Writer<W>, f32;
 }
 
 impl<W: Write + Seek> FileWriter<W> {
@@ -163,6 +190,11 @@ impl<W: Write + Seek> FileWriter<W> {
                 AiffSampleFormat::F32 => Self::AiffF32(aiff(writer, spec, len)?),
                 AiffSampleFormat::F64 => Self::AiffF64(aiff(writer, spec, len)?),
             },
+            Format::Vorbis(options) => {
+                let writer = tutti_vorbis::Writer::new(writer, spec, options.quality)
+                    .map_err(tutti_vorbis::EncodeError::from)?;
+                Self::Vorbis(Buffered::new(writer))
+            }
             Format::Flac(options) => {
                 let level = options.compression_level;
                 match options.sample_format {

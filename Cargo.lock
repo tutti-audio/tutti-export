@@ -650,6 +650,7 @@ dependencies = [
  "tutti-flac",
  "tutti-nodes-stream",
  "tutti-units",
+ "tutti-vorbis",
  "tutti-wav",
 ]
 
@@ -742,6 +743,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "tutti-vorbis"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-audio-formats?rev=43f544a616d4d66e77a98f5a16332822bdb601af#43f544a616d4d66e77a98f5a16332822bdb601af"
+dependencies = [
+ "libm",
+ "thiserror",
+ "tutti-buffers",
+ "tutti-units",
 ]
 
 [[package]]
