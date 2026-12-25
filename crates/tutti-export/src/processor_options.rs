@@ -26,7 +26,7 @@ const FRAMES_PER_BLOCK: usize = 1 << 16;
 /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 480]);
 /// let converted = ProcessorOptions::new()
 ///     .channels(ChannelMap::STEREO)
-///     .rate(SampleRate::HZ_44100)
+///     .sample_rate(SampleRate::HZ_44100)
 ///     .convert(&audio)?;
 /// assert_eq!(converted.spec().channels, ChannelMap::STEREO);
 /// assert_eq!(converted.frames(), Samples::new(441));
@@ -35,7 +35,7 @@ const FRAMES_PER_BLOCK: usize = 1 << 16;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProcessorOptions {
     channels: Option<ChannelMap>,
-    rate: Option<SampleRate>,
+    sample_rate: Option<SampleRate>,
     latency: Samples,
     start: Frame,
     end: Option<Frame>,
@@ -100,8 +100,8 @@ impl ProcessorOptions {
     }
 
     /// Sets the sample rate of the output. The default is that of the input.
-    pub fn rate(&mut self, rate: SampleRate) -> &mut Self {
-        self.rate = Some(rate);
+    pub fn sample_rate(&mut self, sample_rate: SampleRate) -> &mut Self {
+        self.sample_rate = Some(sample_rate);
         self
     }
 
@@ -143,7 +143,7 @@ impl ProcessorOptions {
     pub fn processor<F: RenderSample>(&self, input: SignalSpec) -> Result<Processor<F>, SpecError> {
         let output = SignalSpec::new(
             self.channels.unwrap_or(input.channels),
-            self.rate.unwrap_or(input.rate),
+            self.sample_rate.unwrap_or(input.sample_rate),
         );
         let fold = Fold::between(&input.channels, &output.channels).map_err(SpecError::Channels)?;
         if let Some(end) = self.end
@@ -155,11 +155,12 @@ impl ProcessorOptions {
             });
         }
         let unsupported_rates = SpecError::UnsupportedRates {
-            input: input.rate,
-            output: output.rate,
+            input: input.sample_rate,
+            output: output.sample_rate,
         };
-        let ratio = Ratio::new(input.rate, output.rate).ok_or(unsupported_rates.clone())?;
-        let resampler = if input.rate == output.rate {
+        let ratio =
+            Ratio::new(input.sample_rate, output.sample_rate).ok_or(unsupported_rates.clone())?;
+        let resampler = if input.sample_rate == output.sample_rate {
             None
         } else {
             let resampler = Resampler::new(ratio, output.channels.channels());

@@ -21,7 +21,7 @@ let rendered = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
 let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::I24));
 options
     .channels(ChannelMap::STEREO)
-    .rate(SampleRate::HZ_44100)
+    .sample_rate(SampleRate::HZ_44100)
     .latency(Samples::new(64));
 
 let file = Cursor::new(Vec::new()); // or a `std::fs::File`

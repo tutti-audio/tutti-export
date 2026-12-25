@@ -78,7 +78,7 @@ fn same_samples_as_a_conversion_of_a_whole_buffer() {
                 Conversion::<F, _, _>::new(MemorySource::new(audio.clone()), sink).unwrap();
             let expected = conversion.run().unwrap();
             let mut options = ProcessorOptions::new();
-            let converted = options.rate(rate(output)).convert(&audio).unwrap();
+            let converted = options.sample_rate(rate(output)).convert(&audio).unwrap();
             assert_eq!(converted.frames(), expected.frames());
             assert!(
                 converted.as_planes() == expected.as_planes(),
@@ -105,7 +105,7 @@ fn block_size_does_not_change_the_output() {
         let mut options = ProcessorOptions::new();
         options
             .channels(ChannelMap::MONO)
-            .rate(rate(output_rate))
+            .sample_rate(rate(output_rate))
             .latency(Samples::new(100))
             .range(frames(5000..15_001));
         let expected = interleave(&options.convert(&audio).unwrap());
@@ -125,7 +125,7 @@ fn resampled_tone_has_no_delay() {
     let samples: Vec<f64> = (0..48_000).map(|frame| tone(48_000.0, frame)).collect();
     let audio = AudioBuf::from_mono(rate(48_000), &samples);
     let converted = ProcessorOptions::new()
-        .rate(rate(44_100))
+        .sample_rate(rate(44_100))
         .convert(&audio)
         .unwrap();
     assert_eq!(converted.frames(), Samples::new(44_100));
@@ -145,7 +145,9 @@ fn adjacent_ranges_join_exactly() {
     for output_rate in [48_000, 44_100, 96_000] {
         let convert = |start, end| {
             let mut options = ProcessorOptions::new();
-            options.rate(rate(output_rate)).range(frames(start..end));
+            options
+                .sample_rate(rate(output_rate))
+                .range(frames(start..end));
             interleave(&options.convert(&audio).unwrap())
         };
         let positions = [0, 1, 2, 4096, 7777, 7777, 19_999, 20_000];
@@ -190,7 +192,7 @@ fn latency_is_removed_before_resampling() {
     let audio = noise::<f32>(SignalSpec::new(ChannelMap::STEREO, rate(48_000)), 10_000);
     let rest = AudioBuf::from_planes(rate(48_000), audio.as_planes().slice(4321..));
     let mut options = ProcessorOptions::new();
-    options.rate(rate(44_100));
+    options.sample_rate(rate(44_100));
     let expected = options.convert(&rest).unwrap();
     let converted = options.latency(Samples::new(4321)).convert(&audio).unwrap();
     assert!(converted == expected);
@@ -206,7 +208,7 @@ fn needed_frames() {
         for output_rate in [48_000, 44_100, 96_000] {
             let mut options = ProcessorOptions::new();
             options
-                .rate(rate(output_rate))
+                .sample_rate(rate(output_rate))
                 .latency(Samples::new(10))
                 .range(frames(100..end));
             let processor = || options.processor::<f32>(audio.spec()).unwrap();
@@ -234,7 +236,7 @@ fn needed_frames() {
 fn needed_frames_of_other_ranges() {
     let spec = SignalSpec::new(ChannelMap::MONO, rate(48_000));
     let needed = |options: &mut ProcessorOptions| {
-        let processor = options.rate(rate(96_000)).processor::<f32>(spec);
+        let processor = options.sample_rate(rate(96_000)).processor::<f32>(spec);
         processor.unwrap().needed_frames()
     };
     assert_eq!(needed(&mut ProcessorOptions::new()), None);
@@ -259,7 +261,9 @@ fn largest_samples() {
     );
     for output_rate in [44_100, 48_001, 192_000] {
         let mut options = ProcessorOptions::new();
-        options.channels(ChannelMap::STEREO).rate(rate(output_rate));
+        options
+            .channels(ChannelMap::STEREO)
+            .sample_rate(rate(output_rate));
         let converted = options.convert(audio.as_ref().unwrap()).unwrap();
         assert!(
             interleave(&converted)
@@ -274,7 +278,7 @@ fn output_frames() {
     for (output_rate, range) in [(44_100, 0..9000), (96_000, 77..8888), (48_000, 5..6)] {
         let mut options = ProcessorOptions::new();
         options
-            .rate(rate(output_rate))
+            .sample_rate(rate(output_rate))
             .latency(Samples::new(10))
             .range(frames(range));
         let audio = noise::<f32>(SignalSpec::new(ChannelMap::MONO, rate(48_000)), 9010);
@@ -355,9 +359,9 @@ fn unsupported_specs() {
     for output in [44_100.5, 4_294_967_291.0] {
         let output = SampleRate::new(output).unwrap();
         assert_eq!(
-            error(ProcessorOptions::new().rate(output), spec),
+            error(ProcessorOptions::new().sample_rate(output), spec),
             SpecError::UnsupportedRates {
-                input: spec.rate,
+                input: spec.sample_rate,
                 output
             }
         );
@@ -367,7 +371,7 @@ fn unsupported_specs() {
     let (input, output) = (rate(48_000), rate(44_100));
     assert_eq!(
         error(
-            ProcessorOptions::new().rate(output),
+            ProcessorOptions::new().sample_rate(output),
             SignalSpec::new(many_channels, input)
         ),
         SpecError::UnsupportedRates { input, output }

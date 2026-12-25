@@ -29,19 +29,19 @@ debug_assert_with_mut_call = "warn"
 [workspace.dependencies]
 # Pinned by revision of their repositories until they are on crates.io. `tutti-units` and
 # `tutti-buffers` are the revisions `tutti-dsp` pins, or their types do not unify.
-tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "c41f15fc54440f0c5390f7c7eb515ca1f0e08aca", version = "0.1.0", default-features = false }
-tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "b7752d4a40076f8052e7917121231ea7e8094245", version = "0.1.0", default-features = false }
-tutti-dsp-spatial = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "093bc128590d40a7cc5b4a811667c37c9c091888", version = "0.1.0", default-features = false }
-tutti-dsp-dynamics = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "093bc128590d40a7cc5b4a811667c37c9c091888", version = "0.1.0", default-features = false }
-tutti-dsp-interpolation = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "093bc128590d40a7cc5b4a811667c37c9c091888", version = "0.1.0", default-features = false }
-tutti-dsp-quantization = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "093bc128590d40a7cc5b4a811667c37c9c091888", version = "0.1.0", default-features = false }
-tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "934b5a14965c2bdb46df9655680a0b7076157fb3", version = "0.1.0" }
-tutti-aiff = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "934b5a14965c2bdb46df9655680a0b7076157fb3", version = "0.1.0" }
-tutti-flac = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "934b5a14965c2bdb46df9655680a0b7076157fb3", version = "0.1.0" }
-tutti-vorbis = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "934b5a14965c2bdb46df9655680a0b7076157fb3", version = "0.1.0" }
-tutti-mp3 = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "934b5a14965c2bdb46df9655680a0b7076157fb3", version = "0.1.0" }
+tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "43cc7d3fcd26177f5b376ae9bab1e675204e807b", version = "0.1.0", default-features = false }
+tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "3f0f0cfad612f5e1db09e4df6fa074211cdaccb1", version = "0.1.0", default-features = false }
+tutti-dsp-spatial = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "d7b104c50e5580bc8ecf5f7c01f27acced8f49c2", version = "0.1.0", default-features = false }
+tutti-dsp-dynamics = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "d7b104c50e5580bc8ecf5f7c01f27acced8f49c2", version = "0.1.0", default-features = false }
+tutti-dsp-interpolation = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "d7b104c50e5580bc8ecf5f7c01f27acced8f49c2", version = "0.1.0", default-features = false }
+tutti-dsp-quantization = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "d7b104c50e5580bc8ecf5f7c01f27acced8f49c2", version = "0.1.0", default-features = false }
+tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "b82bebd6e12bb772bde67c2d924e3ff60b490a5d", version = "0.1.0" }
+tutti-aiff = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "b82bebd6e12bb772bde67c2d924e3ff60b490a5d", version = "0.1.0" }
+tutti-flac = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "b82bebd6e12bb772bde67c2d924e3ff60b490a5d", version = "0.1.0" }
+tutti-vorbis = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "b82bebd6e12bb772bde67c2d924e3ff60b490a5d", version = "0.1.0" }
+tutti-mp3 = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "b82bebd6e12bb772bde67c2d924e3ff60b490a5d", version = "0.1.0" }
 # The default features are the FFT resampler, which is the only one used here.
 rubato = { version = "5.1.1", default-features = false, features = ["fft_resampler"] }
 thiserror = "2"
 # Another resampling of whole files with `rubato`, which has the same rules, for tests.
-tutti-nodes-stream = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "ec4271777be95184183fb0a16ad8d2304b8a81f5" }
+tutti-nodes-stream = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "812f49eda44538687764d3b40e53f153b2cb5939" }

@@ -111,7 +111,8 @@ impl<F: RenderSample> Measurement<F> {
         let loudness = channel_weights(&spec.channels)
             .map_err(|_| LoudnessError::UnknownSpeakers)
             .and_then(|weights| {
-                LoudnessMeter::new(spec.rate, &weights).map_err(|_| LoudnessError::UnsupportedRate)
+                LoudnessMeter::new(spec.sample_rate, &weights)
+                    .map_err(|_| LoudnessError::UnsupportedRate)
             });
         Self {
             spec,
@@ -176,7 +177,7 @@ impl<F: RenderSample> Measurement<F> {
             .process(&silence)
             .expect("the silence has the channels of the audio");
         let loudness = self.loudness.and_then(|meter| {
-            let error = if self.position < min_frames(self.spec.rate) {
+            let error = if self.position < min_frames(self.spec.sample_rate) {
                 LoudnessError::TooShort
             } else {
                 LoudnessError::TooQuiet

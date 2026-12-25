@@ -127,7 +127,7 @@ fn fades_at_another_rate() {
     let law = FadeLaw::RaisedCosine;
     let mut options = options();
     options
-        .rate(SampleRate::HZ_96000)
+        .sample_rate(SampleRate::HZ_96000)
         .fade_in(Samples::new(100), law)
         .fade_out(Samples::new(200), law);
     // The range is far from the ends of the audio, where the resampler has a step.
@@ -150,7 +150,7 @@ fn fades_at_another_rate() {
 fn fade_of_short_resampled_audio() {
     let law = FadeLaw::EqualAmplitude;
     let mut options = options();
-    options.rate(SampleRate::HZ_96000);
+    options.sample_rate(SampleRate::HZ_96000);
     let mut expected = export_mono(&options, &[1.0; 10]);
     for (sample, gain) in expected.iter_mut().zip(fade_gains(law, 20)) {
         *sample *= gain;

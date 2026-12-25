@@ -30,7 +30,7 @@ use crate::{ExportError, Exporter, Format, ProcessorOptions, RenderSample, Repor
 ///
 /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 480]);
 /// let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
-/// options.channels(ChannelMap::STEREO).rate(SampleRate::HZ_44100);
+/// options.channels(ChannelMap::STEREO).sample_rate(SampleRate::HZ_44100);
 /// let (file, report) = options.export(Cursor::new(Vec::new()), &audio)?;
 /// assert!(file.into_inner().starts_with(b"RIFF"));
 /// assert_eq!(report.output_frames, Frame::new(441));
@@ -78,8 +78,8 @@ impl ExportOptions {
     }
 
     /// Sets the sample rate of the file. The default is that of the input.
-    pub fn rate(&mut self, rate: SampleRate) -> &mut Self {
-        self.processor.rate(rate);
+    pub fn sample_rate(&mut self, sample_rate: SampleRate) -> &mut Self {
+        self.processor.sample_rate(sample_rate);
         self
     }
 
@@ -216,7 +216,7 @@ impl ExportOptions {
         spec.channels = channels;
         let len = processor.range_len();
         let limiter = self.max_true_peak.map(|max| {
-            PeakLimiter::new(spec, max).ok_or(ExportError::UnsupportedLimiterRate(spec.rate))
+            PeakLimiter::new(spec, max).ok_or(ExportError::UnsupportedLimiterRate(spec.sample_rate))
         });
         let limiter = limiter.transpose()?;
         let positions = processor.positions();

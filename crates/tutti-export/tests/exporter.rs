@@ -90,12 +90,12 @@ fn audio_is_converted() {
     let mut options = wav(WavSampleFormat::F32);
     processor
         .channels(ChannelMap::MONO)
-        .rate(SampleRate::HZ_44100)
+        .sample_rate(SampleRate::HZ_44100)
         .latency(Samples::new(100))
         .range(Frame::new(5000)..Frame::new(15_001));
     options
         .channels(ChannelMap::MONO)
-        .rate(SampleRate::HZ_44100)
+        .sample_rate(SampleRate::HZ_44100)
         .latency(Samples::new(100))
         .range(Frame::new(5000)..Frame::new(15_001));
     let expected = processor.convert(&audio).unwrap();
@@ -115,7 +115,7 @@ fn block_size_does_not_change_the_file() {
     ];
     for format in formats {
         let mut options = ExportOptions::new(format);
-        options.rate(SampleRate::HZ_44100);
+        options.sample_rate(SampleRate::HZ_44100);
         let expected = options.export(Cursor::new(Vec::new()), &audio).unwrap();
         for block_len in [1, 777, 20_000] {
             let mut exporter = options
@@ -179,7 +179,7 @@ fn clipped_samples() {
     assert_eq!(report(&mut wav(WavSampleFormat::I16)).clipped_samples, 2);
     assert_eq!(report(&mut wav(WavSampleFormat::F32)).clipped_samples, 0);
     let mut resampled = wav(WavSampleFormat::I16);
-    let report = report(resampled.rate(SampleRate::HZ_96000));
+    let report = report(resampled.sample_rate(SampleRate::HZ_96000));
     assert_eq!(report.input_frames, Frame::new(4));
     assert_eq!(report.output_frames, Frame::new(8));
 }
@@ -710,7 +710,7 @@ fn errors_are_permanent() {
 fn clipped_samples_of_resampled_audio() {
     let audio = AudioBuf::from_mono(RATE, &[2.0f64; 5000]);
     let converted = ProcessorOptions::new()
-        .rate(SampleRate::HZ_44100)
+        .sample_rate(SampleRate::HZ_44100)
         .convert(&audio)
         .unwrap();
     let is_clipped = |sample: &&f64| sample.convert_to_clipped::<i16>().1;
@@ -721,7 +721,7 @@ fn clipped_samples_of_resampled_audio() {
         .filter(is_clipped)
         .count();
     let mut options = wav(WavSampleFormat::I16);
-    options.dither(None).rate(SampleRate::HZ_44100);
+    options.dither(None).sample_rate(SampleRate::HZ_44100);
     let (_, report) = options.export(Cursor::new(Vec::new()), &audio).unwrap();
     assert!(expected > 4500);
     assert_eq!(report.clipped_samples, expected as u64);
