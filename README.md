@@ -18,7 +18,7 @@ The audio is pushed in blocks, like bytes into a `std::io::Write`. It can come f
 
 1. Splitting the audio into different blocks does not change the result.
 2. The first frame of the result is at the time of the first frame of the audio, and the length is exact. No delay of a filter remains.
-3. Adjacent ranges of the same audio join without a gap or a difference, except for the errors of a lossy format.
+3. Adjacent ranges of the same audio join without a gap or a difference, except for the errors of a lossy format and the effect of the optional limiter.
 4. Audio that cannot be converted or stored as asked returns an error, and is never changed silently. The conversion of channels leaves out only what its documentation names, such as the low-frequency channel in stereo.
 
 The crate starts no threads and does not open files. The sample, channel map and buffer types are from [tutti-buffers](https://github.com/tutti-audio/tutti-buffers), the algorithms from [tutti-dsp](https://github.com/tutti-audio/tutti-dsp) and [`rubato`](https://crates.io/crates/rubato), and the encoders from [tutti-audio-formats](https://github.com/tutti-audio/tutti-audio-formats).

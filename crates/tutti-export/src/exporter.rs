@@ -4,7 +4,7 @@ use std::fmt;
 use std::io::{self, Seek, Write};
 
 use tutti_buffers::{Planes, SignalSpec};
-use tutti_units::{Db, Frame};
+use tutti_units::{Db, Frame, SampleRate};
 
 use crate::output::Output;
 use crate::positions::Omitted;
@@ -66,6 +66,10 @@ pub struct Report {
     /// minimum or maximum. The dither counts, so a few samples close to full scale can be clipped
     /// in audio that is not too loud. Floats have no such range.
     pub clipped_samples: u64,
+    /// By how many decibels the limiter of
+    /// [`ExportOptions::max_true_peak`](crate::ExportOptions::max_true_peak) lowered the gain at most.
+    /// It is 0 dB if it did not change the audio, or if there is no limiter.
+    pub max_gain_reduction: Db,
     /// The number of markers that are not in the file, because they are outside the range or after the
     /// end of the audio.
     pub omitted_markers: usize,
@@ -123,6 +127,12 @@ pub enum ExportError {
     /// The gain is more than 200 dB or not a number.
     #[error("the gain of {} dB is more than 200 dB or not a number", .0.get())]
     InvalidGain(Db),
+    /// The maximum true peak is more than 200 dB above or below full scale, or not a number.
+    #[error("the maximum true peak of {} dB is not from -200 to 200 dB", .0.get())]
+    InvalidMaxTruePeak(Db),
+    /// The limiter does not support sample rates of more than 2 MHz.
+    #[error("the limiter does not support a sample rate of {} Hz", .0.get())]
+    UnsupportedLimiterRate(SampleRate),
     /// The writer already has data, which would be overwritten or remain behind the file.
     #[error("the writer is not empty")]
     NotEmpty,
@@ -204,16 +214,16 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
             self.omitted = omitted;
             format
         });
-        let (writer, output_frames, clipped_samples) =
-            self.output.finish(rest.as_interleaved(), format.as_ref())?;
         let report = Report {
             input_frames,
-            output_frames: Frame::new(output_frames),
-            clipped_samples,
+            output_frames: Frame::ZERO,
+            clipped_samples: 0,
+            max_gain_reduction: Db::UNITY,
             omitted_markers: self.omitted.markers,
             omitted_loops: self.omitted.loops,
         };
-        Ok((writer, report))
+        self.output
+            .finish(rest.as_interleaved(), format.as_ref(), report)
     }
 }
 

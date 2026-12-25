@@ -5,7 +5,7 @@ Export of rendered audio to WAV, AIFF, FLAC and Ogg Vorbis files, as part of [Tu
 - **Any source:** the audio is passed in blocks, and can come from an audio graph, a decoder or a buffer. The block size does not change the file.
 - **Any destination:** files are written with `std::io::Write` and `Seek`.
 - **Exact timing:** the first frame of the file is at the time of the first frame of the audio, and the length is exact. No delay of the resampler remains.
-- **Exact ranges:** adjacent ranges of the same audio join without a difference, also if they are resampled. In Ogg Vorbis files only the length is exact, because the samples are not stored exactly.
+- **Exact ranges:** adjacent ranges of the same audio join without a difference, also if they are resampled. The optional limiter is an exception. In Ogg Vorbis files only the length is exact, because the samples are not stored exactly.
 - **No silent changes:** channels without a place in the file, missing audio and samples that are not numbers are errors. Clipped samples are counted, and also markers and loops outside the file. Only the low-frequency channel is left out if the file has none, as in ITU-R BS.775, and ambisonic components that the file does not have.
 
 ## Example
@@ -47,8 +47,9 @@ For other encoders, `ProcessorOptions` and `Processor` do the conversion without
 3. **Sample rate:** resampled by [`rubato`](https://crates.io/crates/rubato). Both rates must be whole numbers of hertz if they are different.
 4. **Range:** cut after resampling, so that its ends have the influence of the audio around it.
 5. **Gain:** applied to all channels. `Measurement` and `Levels` measure loudness and true peaks by ITU-R BS.1770-5, and `Normalization` returns the gain for a target, also for a group of files.
-6. **Fades:** optional, at the start and the end of the file.
-7. **Samples:** for integers, dither is added and the samples are rounded, by [`Quantizer`](https://github.com/tutti-audio/tutti-dsp). The channels are in the order that the format requires. The only pair of side speakers becomes back speakers in an Ogg Vorbis file, which has no side speakers in such a layout.
+6. **Limiter:** optional. It lowers the gain around peaks above a maximum.
+7. **Fades:** optional, at the start and the end of the file.
+8. **Samples:** for integers, dither is added and the samples are rounded, by [`Quantizer`](https://github.com/tutti-audio/tutti-dsp). The channels are in the order that the format requires. The only pair of side speakers becomes back speakers in an Ogg Vorbis file, which has no side speakers in such a layout.
 
 ## Metadata
 
