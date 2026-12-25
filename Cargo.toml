@@ -29,15 +29,15 @@ debug_assert_with_mut_call = "warn"
 [workspace.dependencies]
 # Pinned by revision of their repositories until they are on crates.io. `tutti-units` and
 # `tutti-buffers` are the revisions `tutti-dsp` pins, or their types do not unify.
-tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "73b7d073152039e6ab2acca3c8cf11bc2651b19c", version = "0.1.0", default-features = false }
-tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "a67f60508d043c9d573a9a0b152c481ab962e270", version = "0.1.0", default-features = false }
-tutti-dsp-spatial = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "64f7a83dc02d6b4b17ab1c477483113c8aa5fc10", version = "0.1.0", default-features = false }
-tutti-dsp-quantization = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "64f7a83dc02d6b4b17ab1c477483113c8aa5fc10", version = "0.1.0", default-features = false }
-tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "172396b958658f98c8384bccee4c490c7d632190", version = "0.1.0" }
-tutti-aiff = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "172396b958658f98c8384bccee4c490c7d632190", version = "0.1.0" }
-tutti-flac = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "172396b958658f98c8384bccee4c490c7d632190", version = "0.1.0" }
+tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "5ba5af1729552df9b686dbcba6433aa4e1d9e856", version = "0.1.0", default-features = false }
+tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "a27ef17c6400418fc75780d3cdbb0e857833e7fe", version = "0.1.0", default-features = false }
+tutti-dsp-spatial = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "626356ce0209eb01f5d4990bffe869b0281b09df", version = "0.1.0", default-features = false }
+tutti-dsp-quantization = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "626356ce0209eb01f5d4990bffe869b0281b09df", version = "0.1.0", default-features = false }
+tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "43f544a616d4d66e77a98f5a16332822bdb601af", version = "0.1.0" }
+tutti-aiff = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "43f544a616d4d66e77a98f5a16332822bdb601af", version = "0.1.0" }
+tutti-flac = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "43f544a616d4d66e77a98f5a16332822bdb601af", version = "0.1.0" }
 # The default features are the FFT resampler, which is the only one used here.
 rubato = { version = "5.1.1", default-features = false, features = ["fft_resampler"] }
 thiserror = "2"
 # Another resampling of whole files with `rubato`, which has the same rules, for tests.
-tutti-nodes-stream = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "8efb1ce600374504ef0fd64895d5443d93b78986" }
+tutti-nodes-stream = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "069e8d3efe27d279f4f77e24e7d95a68af83d06f" }
