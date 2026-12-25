@@ -1,11 +1,11 @@
 # tutti-export
 
-Export of rendered audio to WAV, AIFF, FLAC and Ogg Vorbis files, as part of [Tutti](https://github.com/tutti-audio), a Rust audio stack.
+Export of rendered audio to WAV, AIFF, FLAC, Ogg Vorbis and MP3 files, as part of [Tutti](https://github.com/tutti-audio), a Rust audio stack.
 
 - **Any source:** the audio is passed in blocks, and can come from an audio graph, a decoder or a buffer. The block size does not change the file.
 - **Any destination:** files are written with `std::io::Write` and `Seek`.
-- **Exact timing:** the first frame of the file is at the time of the first frame of the audio, and the length is exact. No delay of the resampler remains.
-- **Exact ranges:** adjacent ranges of the same audio join without a difference, also if they are resampled. The optional limiter is an exception. In Ogg Vorbis files only the length is exact, because the samples are not stored exactly.
+- **Exact timing:** the first frame of the file is at the time of the first frame of the audio, and the length is exact. No delay of the resampler remains. An MP3 file states its padding for the decoder, but FFmpeg and programs that use it ignore this for encoders that they do not know. There the audio starts about 25 ms late at 44.1 kHz, and is longer.
+- **Exact ranges:** adjacent ranges of the same audio join without a difference, also if they are resampled. The optional limiter is an exception. In Ogg Vorbis and MP3 files only the length is exact, because the samples are not stored exactly.
 - **No silent changes:** channels without a place in the file, missing audio and samples that are not numbers are errors. Clipped samples are counted, and also markers and loops outside the file. Only the low-frequency channel is left out if the file has none, as in ITU-R BS.775, and ambisonic components that the file does not have.
 
 ## Example

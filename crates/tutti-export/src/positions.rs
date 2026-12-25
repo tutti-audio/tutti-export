@@ -91,7 +91,7 @@ impl Positions {
         let omitted = match &mut format {
             Format::Wav(options) => self.convert_wav(options),
             Format::Aiff(options) => self.convert_aiff(options),
-            Format::Flac(_) | Format::Vorbis(_) => Omitted::default(),
+            Format::Flac(_) | Format::Vorbis(_) | Format::Mp3(_) => Omitted::default(),
         };
         (format, omitted)
     }

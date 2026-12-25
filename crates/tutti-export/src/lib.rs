@@ -20,8 +20,8 @@ mod sample;
 pub use export_options::ExportOptions;
 pub use exporter::{ExportError, Exporter, Report};
 pub use format::{
-    AiffOptions, AiffSampleFormat, FlacOptions, FlacSampleFormat, Format, VorbisOptions,
-    WavOptions, WavSampleFormat,
+    AiffOptions, AiffSampleFormat, FlacOptions, FlacSampleFormat, Format, Mp3Options,
+    VorbisOptions, WavOptions, WavSampleFormat,
 };
 pub use measurement::{Levels, LoudnessError, Measurement};
 pub use normalization::{Adjustment, Normalization, NormalizationError};
@@ -36,6 +36,8 @@ pub use tutti_dsp_quantization::DitherShape;
 #[doc(no_inline)]
 pub use tutti_flac::CompressionLevel;
 #[doc(no_inline)]
+pub use tutti_mp3::BitRate;
+#[doc(no_inline)]
 pub use tutti_vorbis::Quality;
 #[doc(no_inline)]
-pub use {tutti_aiff, tutti_flac, tutti_vorbis, tutti_wav};
+pub use {tutti_aiff, tutti_flac, tutti_mp3, tutti_vorbis, tutti_wav};

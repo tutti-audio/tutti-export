@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![rust 1.100+](https://img.shields.io/badge/rust-1.100%2B-orange.svg)](Cargo.toml)
 
-Export of rendered audio to WAV, AIFF, FLAC and Ogg Vorbis files.
+Export of rendered audio to WAV, AIFF, FLAC, Ogg Vorbis and MP3 files.
 
 ## Crates
 

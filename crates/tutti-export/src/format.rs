@@ -2,6 +2,7 @@
 
 use tutti_buffers::{ChannelMap, Speaker, SpeakerArrangement};
 use tutti_flac::CompressionLevel;
+use tutti_mp3::BitRate;
 use tutti_vorbis::Quality;
 
 /// A file format and its settings.
@@ -16,6 +17,8 @@ pub enum Format {
     Flac(FlacOptions),
     /// Ogg Vorbis, which does not store the exact samples.
     Vorbis(VorbisOptions),
+    /// MP3, which does not store the exact samples.
+    Mp3(Mp3Options),
 }
 
 /// A sample format of a WAV file.
@@ -144,6 +147,46 @@ pub struct FlacOptions {
 pub struct VorbisOptions {
     pub(crate) quality: Quality,
     pub(crate) comment_fields: Vec<tutti_vorbis::CommentField>,
+}
+
+/// The settings of an MP3 file.
+///
+/// The samples are encoded as floats without dither. They can be from -1024 to 1024.
+///
+/// The file can be mono or stereo, with a sample rate of 8, 11.025, 12, 16, 22.05, 24, 32, 44.1 or
+/// 48 kHz. [`ExportOptions::channels`](crate::ExportOptions::channels) and
+/// [`ExportOptions::rate`](crate::ExportOptions::rate) convert other audio.
+///
+/// # Padding
+///
+/// MP3 needs some padding at the start and the end. The file states its size, so that decoders can
+/// remove it, as [`tutti_mp3`] does. FFmpeg and programs that use it only do this for encoders whose name
+/// they know. There the audio starts 1105 frames late, and has more silence at the end.
+///
+/// # Examples
+///
+/// ```
+/// use std::io::Cursor;
+///
+/// use tutti_buffers::AudioBuf;
+/// use tutti_export::tutti_mp3::Id3v2Frame;
+/// use tutti_export::{BitRate, ExportOptions, Mp3Options};
+/// use tutti_units::SampleRate;
+///
+/// let format = Mp3Options::new()
+///     .bit_rate(BitRate::Constant(192_000))
+///     .id3v2_frames([Id3v2Frame::text(*b"TIT2", "Morning")]);
+/// let audio = AudioBuf::from_mono(SampleRate::HZ_96000, &[0.5f32; 9600]);
+/// let mut options = ExportOptions::new(format);
+/// options.rate(SampleRate::HZ_48000);
+/// let (file, _) = options.export(Cursor::new(Vec::new()), &audio)?;
+/// # assert_eq!(tutti_export::tutti_mp3::decode(&file.into_inner())?.frames().get(), 4800);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mp3Options {
+    pub(crate) bit_rate: Option<BitRate>,
+    pub(crate) id3v2_frames: Vec<tutti_mp3::Id3v2Frame>,
 }
 
 impl WavOptions {
@@ -324,6 +367,34 @@ impl VorbisOptions {
     }
 }
 
+impl Mp3Options {
+    /// Creates the settings of a file with the default bit rate.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets the bit rate. The default is 256000, or 160000 for sample rates below 32 kHz.
+    ///
+    /// The quality of a variable bit rate is a [`tutti_mp3::Quality`], and not the
+    /// [`Quality`](crate::Quality) of Ogg Vorbis files.
+    #[must_use]
+    pub fn bit_rate(mut self, bit_rate: BitRate) -> Self {
+        self.bit_rate = Some(bit_rate);
+        self
+    }
+
+    /// Sets the frames of the ID3v2.4 tag, such as the title and pictures, instead of any previous
+    /// ones.
+    ///
+    /// Any times in them are not converted to the range of the file.
+    #[must_use]
+    pub fn id3v2_frames(mut self, frames: impl Into<Vec<tutti_mp3::Id3v2Frame>>) -> Self {
+        self.id3v2_frames = frames.into();
+        self
+    }
+}
+
 impl From<WavOptions> for Format {
     fn from(options: WavOptions) -> Self {
         Self::Wav(options)
@@ -348,7 +419,13 @@ impl From<VorbisOptions> for Format {
     }
 }
 
-/// The order of the speakers in WAV and FLAC files, which is the one of the WAV channel mask.
+impl From<Mp3Options> for Format {
+    fn from(options: Mp3Options) -> Self {
+        Self::Mp3(options)
+    }
+}
+
+/// The order of the speakers in WAV, FLAC and MP3 files, which is the one of the WAV channel mask.
 const MASK_ORDER: [Speaker; 18] = [
     Speaker::FrontLeft,
     Speaker::FrontRight,
@@ -389,7 +466,7 @@ impl Format {
     pub(crate) fn file_order(&self, channels: ChannelMap) -> (ChannelMap, Vec<usize>) {
         let mut order: Vec<usize> = (0..channels.channels().count()).collect();
         let file_order: &[Speaker] = match self {
-            Self::Wav(_) | Self::Flac(_) => &MASK_ORDER,
+            Self::Wav(_) | Self::Flac(_) | Self::Mp3(_) => &MASK_ORDER,
             Self::Vorbis(_) => &VORBIS_ORDER,
             // An AIFF file can have any order.
             Self::Aiff(_) => return (channels, order),

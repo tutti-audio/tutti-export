@@ -48,6 +48,7 @@ convert_error! {
     aiff_error: tutti_aiff, Aiff;
     flac_error: tutti_flac, Flac;
     vorbis_error: tutti_vorbis, Vorbis;
+    mp3_error: tutti_mp3, Mp3;
 }
 
 /// Sets the metadata of an encoder or a writer, which have the same methods.
@@ -134,6 +135,23 @@ impl<W: Write> SampleWriter<f32> for tutti_vorbis::Writer<W> {
     }
 }
 
+impl<W: Write + Seek> SampleWriter<f32> for tutti_mp3::Writer<W> {
+    type Inner = W;
+
+    fn encode(&mut self, block: Interleaved<'_, f32>) -> Result<(), ExportError> {
+        tutti_mp3::Writer::encode(self, block).map_err(mp3_error)
+    }
+
+    fn set_metadata(&mut self, _: &Format) -> Result<(), ExportError> {
+        // The metadata precedes the samples.
+        Ok(())
+    }
+
+    fn finish(self) -> Result<W, ExportError> {
+        tutti_mp3::Writer::finish(self).map_err(mp3_error)
+    }
+}
+
 impl<S: Sample, T: SampleWriter<S>> Buffered<T, S> {
     fn new(writer: T) -> Self {
         Self {
@@ -214,12 +232,14 @@ file_writer! {
     FlacI24: tutti_flac::Writer<W, I24>, I24;
     FlacI32: tutti_flac::Writer<W, i32>, i32;
     Vorbis: tutti_vorbis::Writer<W>, f32;
+    Mp3: tutti_mp3::Writer<W>, f32;
 }
 
 impl<W: Write + Seek> FileWriter<W> {
     /// Creates a writer for a file with `len` frames, or `None` if the length is not known.
     ///
-    /// Everything is checked before the header is written.
+    /// Everything is checked before the header is written, except for the length of the lossy formats,
+    /// whose limits are years of audio.
     pub(crate) fn create(
         mut writer: W,
         format: &Format,
@@ -253,6 +273,16 @@ impl<W: Write + Seek> FileWriter<W> {
                     .writer(writer, spec)
                     .map_err(tutti_vorbis::EncodeError::from)?;
                 Self::Vorbis(Buffered::new(writer))
+            }
+            Format::Mp3(options) => {
+                let mut encoder = tutti_mp3::EncoderOptions::new();
+                encoder.id3v2_frames(&options.id3v2_frames)?;
+                if let Some(bit_rate) = options.bit_rate {
+                    encoder.bit_rate(bit_rate);
+                }
+                Self::Mp3(Buffered::new(
+                    encoder.writer(writer, spec).map_err(mp3_error)?,
+                ))
             }
             Format::Flac(options) => {
                 let mut encoder = tutti_flac::EncoderOptions::new();

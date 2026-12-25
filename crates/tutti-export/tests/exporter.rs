@@ -8,9 +8,9 @@ use tutti_buffers::{
     SignalSpec, SoundSystem, Speaker, SpeakerArrangement,
 };
 use tutti_export::{
-    AiffOptions, AiffSampleFormat, CompressionLevel, DitherShape, ExportError, ExportOptions,
-    FlacOptions, FlacSampleFormat, Format, ProcessError, ProcessorOptions, Quality, SpecError,
-    VorbisOptions, WavOptions, WavSampleFormat,
+    AiffOptions, AiffSampleFormat, BitRate, CompressionLevel, DitherShape, ExportError,
+    ExportOptions, FlacOptions, FlacSampleFormat, Format, Mp3Options, ProcessError,
+    ProcessorOptions, Quality, SpecError, VorbisOptions, WavOptions, WavSampleFormat,
 };
 use tutti_units::{Frame, SampleRate, Samples};
 
@@ -106,11 +106,12 @@ fn audio_is_converted() {
 #[test]
 fn block_size_does_not_change_the_file() {
     let audio = noise::<f32>(stereo(), 20_000);
-    let formats: [Format; 4] = [
+    let formats: [Format; 5] = [
         WavOptions::new(WavSampleFormat::I16).into(),
         AiffOptions::new(AiffSampleFormat::I24).into(),
         FlacOptions::new(FlacSampleFormat::I16).into(),
         VorbisOptions::new().into(),
+        Mp3Options::new().into(),
     ];
     for format in formats {
         let mut options = ExportOptions::new(format);
@@ -445,6 +446,60 @@ fn loud_vorbis_files() {
     assert_eq!(error, tutti_vorbis::EncodeError::InvalidSample);
 }
 
+/// An MP3 file has the exact length, and its channels in the order left, right.
+#[test]
+fn mp3_files() {
+    let input = SpeakerArrangement::new([Speaker::FrontRight, Speaker::FrontLeft]).unwrap();
+    let audio = noise::<f32>(SignalSpec::new(input.into(), RATE), 20_000);
+    let export = |options: Mp3Options| {
+        let file = export(&ExportOptions::new(options), &audio);
+        let decoded = tutti_mp3::decode(&file).unwrap();
+        assert_eq!(decoded.spec().channels, ChannelMap::STEREO);
+        assert_eq!(decoded.frames(), audio.frames());
+        let error = error(&audio, 1, &decoded, 0).max(error(&audio, 0, &decoded, 1));
+        (file.len(), error)
+    };
+    let constant = |bit_rate| export(Mp3Options::new().bit_rate(BitRate::Constant(bit_rate)));
+    let default = export(Mp3Options::new());
+    assert_eq!(default, constant(256_000));
+    assert!(default.1 < 0.5, "{}", default.1);
+    let low_rate = |options: Mp3Options| {
+        let audio = noise::<f32>(
+            SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_22050),
+            5000,
+        );
+        self::export(&ExportOptions::new(options), &audio)
+    };
+    let explicit = Mp3Options::new().bit_rate(BitRate::Constant(160_000));
+    assert!(low_rate(Mp3Options::new()) == low_rate(explicit));
+    let low = constant(128_000);
+    assert!(low.0 < default.0 && low.1 > default.1);
+    let variable = |quality| export(Mp3Options::new().bit_rate(BitRate::Variable(quality)));
+    let (low, high) = (
+        variable(tutti_mp3::Quality::MIN),
+        variable(tutti_mp3::Quality::MAX),
+    );
+    assert!(low.0 < high.0 && low.1 > high.1);
+}
+
+/// Loud samples are not clipped, up to the limit of the encoder.
+#[test]
+fn loud_mp3_files() {
+    let options = ExportOptions::new(Mp3Options::new());
+    let export = |sample: f32| {
+        let audio = AudioBuf::from_mono(RATE, &[sample; 4000]);
+        options.export(Cursor::new(Vec::new()), &audio)
+    };
+    let (file, report) = export(4.0).unwrap();
+    assert_eq!(report.clipped_samples, 0);
+    let decoded = tutti_mp3::decode(&file.into_inner()).unwrap();
+    assert!((decoded.as_planes().plane(0)[2000] - 4.0).abs() < 0.1);
+    let Err(ExportError::Mp3(error)) = export(1025.0) else {
+        panic!("the sample is too loud");
+    };
+    assert_eq!(error, tutti_mp3::EncodeError::InvalidSample);
+}
+
 /// Channels without speakers get those of the file by their index, before they are moved.
 #[test]
 fn unnamed_channels_are_moved_with_their_speakers() {
@@ -599,8 +654,15 @@ fn unsupported_audio() {
     let height = SpeakerArrangement::new([Speaker::FrontLeft, Speaker::TopCenter]).unwrap();
     let height = SignalSpec::new(height.into(), RATE);
     assert!(matches!(create(&vorbis, height), ExportError::Vorbis(_)));
-    let mut aiff = ExportOptions::new(AiffOptions::new(AiffSampleFormat::I16));
+    let mut mp3 = ExportOptions::new(Mp3Options::new());
+    let high_rate = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_96000);
+    assert!(matches!(create(&mp3, high_rate), ExportError::Mp3(_)));
     let surround = SignalSpec::new(SoundSystem::Surround51.into(), RATE);
+    assert!(matches!(create(&mp3, surround), ExportError::Mp3(_)));
+    mp3 = ExportOptions::new(Mp3Options::new().bit_rate(BitRate::Constant(100_000)));
+    let mono = SignalSpec::new(ChannelMap::MONO, RATE);
+    assert!(matches!(create(&mp3, mono), ExportError::Mp3(_)));
+    let mut aiff = ExportOptions::new(AiffOptions::new(AiffSampleFormat::I16));
     aiff.channels(ChannelMap::Discrete(ChannelCount::from(5)));
     assert!(matches!(
         create(&aiff, surround),
@@ -701,11 +763,12 @@ impl Seek for SmallDisk {
 #[test]
 fn full_disk() {
     let audio = noise::<f32>(stereo(), 1000);
-    let formats: [Format; 4] = [
+    let formats: [Format; 5] = [
         WavOptions::new(WavSampleFormat::I16).into(),
         AiffOptions::new(AiffSampleFormat::I16).into(),
         FlacOptions::new(FlacSampleFormat::I16).into(),
         VorbisOptions::new().into(),
+        Mp3Options::new().into(),
     ];
     for format in formats {
         for max_len in [0, 1000] {
