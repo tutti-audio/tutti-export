@@ -104,6 +104,9 @@ pub enum ExportError {
     /// An Ogg Vorbis file cannot store the audio.
     #[error("an Ogg Vorbis file cannot store the audio")]
     Vorbis(#[from] tutti_vorbis::EncodeError),
+    /// An MP3 file cannot store the audio.
+    #[error("an MP3 file cannot store the audio")]
+    Mp3(#[from] tutti_mp3::EncodeError),
     /// A WAV file cannot store the metadata.
     #[error("a WAV file cannot store the metadata")]
     WavMetadata(#[from] tutti_wav::MetadataError),
@@ -116,6 +119,9 @@ pub enum ExportError {
     /// An Ogg Vorbis file cannot store the metadata.
     #[error("an Ogg Vorbis file cannot store the metadata")]
     VorbisMetadata(#[from] tutti_vorbis::MetadataError),
+    /// An MP3 file cannot store the metadata.
+    #[error("an MP3 file cannot store the metadata")]
+    Mp3Metadata(#[from] tutti_mp3::MetadataError),
     /// The range is longer than a file of the format can be.
     #[error("the range has {} frames, but the file can have at most {}", frames.get(), max.get())]
     TooLong {

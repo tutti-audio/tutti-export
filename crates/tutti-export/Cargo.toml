@@ -3,7 +3,7 @@ name = "tutti-export"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Export of rendered audio to WAV, AIFF, FLAC and Ogg Vorbis files"
+description = "Export of rendered audio to WAV, AIFF, FLAC, Ogg Vorbis and MP3 files"
 readme = "README.md"
 license.workspace = true
 repository.workspace = true
@@ -21,6 +21,7 @@ rubato.workspace = true
 tutti-aiff.workspace = true
 tutti-flac.workspace = true
 tutti-vorbis.workspace = true
+tutti-mp3.workspace = true
 tutti-wav.workspace = true
 # The blocks of audio, the channel map and the float formats. With `audioadapter`, `rubato` reads and
 # writes its blocks.

@@ -96,6 +96,9 @@ impl ExportOptions {
     /// [`create`](Self::create) returns an error if it is too long for the format, or if the format
     /// cannot store the position of a marker or loop in it. Otherwise such markers and loops are left
     /// out, and regions are limited to 2^32 - 1 frames, which is 24 hours at 48 kHz.
+    ///
+    /// The length of Ogg Vorbis and MP3 files is not checked at the start. An MP3 file can have more than
+    /// three years of audio.
     pub fn range(&mut self, range: impl RangeBounds<Frame>) -> &mut Self {
         self.processor.range(range);
         self

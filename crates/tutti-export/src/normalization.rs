@@ -21,6 +21,8 @@ pub(crate) const MAX_GAIN: f64 = 200.0;
 /// - **Ogg Vorbis:** by the errors of the encoder. At the default quality they are often below 0.5 dB,
 ///   but can be 1 to 3 dB for limited or clipped audio, and more than 4 dB at a low quality. Measure
 ///   the decoded file to know its peaks.
+/// - **MP3:** by the errors of the encoder. At the default bit rate they are often below 0.5 dB, but can
+///   be 1 to 2 dB for limited audio, and about 4 dB for clipped audio at a low bit rate.
 ///
 /// # Examples
 ///

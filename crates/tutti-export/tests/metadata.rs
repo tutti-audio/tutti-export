@@ -6,8 +6,8 @@ use std::ops::Range;
 use tutti_buffers::{AudioBuf, Planes};
 use tutti_export::{
     AiffOptions, AiffSampleFormat, ExportError, ExportOptions, FlacOptions, FlacSampleFormat,
-    Format, ProcessError, VorbisOptions, WavOptions, WavSampleFormat, tutti_aiff, tutti_flac,
-    tutti_vorbis, tutti_wav,
+    Format, Mp3Options, ProcessError, VorbisOptions, WavOptions, WavSampleFormat, tutti_aiff,
+    tutti_flac, tutti_mp3, tutti_vorbis, tutti_wav,
 };
 use tutti_units::{Cents, Frame, SampleRate, Samples};
 
@@ -293,6 +293,15 @@ fn texts() {
         decoder.comment_header().unwrap().get("title"),
         Some("Morning")
     );
+
+    let frames = [
+        tutti_mp3::Id3v2Frame::text(*b"TIT2", "Morning"),
+        tutti_mp3::Id3v2Frame::text(*b"TPE1", "Ada"),
+    ];
+    let options = Mp3Options::new().id3v2_frames(frames.clone());
+    let file = export(&mut ExportOptions::new(options));
+    let mut decoder = tutti_mp3::Decoder::new(tutti_mp3::SliceReader::new(&file)).unwrap();
+    assert_eq!(decoder.id3v2_tag().unwrap().unwrap().frames, frames);
 }
 
 /// The sustain loop of an AIFF file is stored with markers of its own.
@@ -359,6 +368,8 @@ fn invalid_metadata() {
         error(vorbis.into()),
         ExportError::VorbisMetadata(_)
     ));
+    let mp3 = Mp3Options::new().id3v2_frames([tutti_mp3::Id3v2Frame::text(*b"TIT2", "\0")]);
+    assert!(matches!(error(mp3.into()), ExportError::Mp3Metadata(_)));
 }
 
 /// A file whose samples only just fit in 4 GiB becomes an RF64 file because of its metadata.
