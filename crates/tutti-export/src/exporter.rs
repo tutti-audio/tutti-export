@@ -95,6 +95,9 @@ pub enum ExportError {
     /// A FLAC file cannot store the audio.
     #[error("a FLAC file cannot store the audio")]
     Flac(#[from] tutti_flac::EncodeError),
+    /// An Ogg Vorbis file cannot store the audio.
+    #[error("an Ogg Vorbis file cannot store the audio")]
+    Vorbis(#[from] tutti_vorbis::EncodeError),
     /// The range is longer than a file of the format can be.
     #[error("the range has {} frames, but the file can have at most {}", frames.get(), max.get())]
     TooLong {
@@ -141,7 +144,8 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
     ///
     /// Returns [`ExportError::Process`] if `block` has the wrong channels or an invalid sample,
     /// [`ExportError::Io`] if the file cannot be written, or the error of the format if the file
-    /// becomes too long. After an error, all other calls return [`ExportError::Incomplete`].
+    /// becomes too long or cannot store a sample. After an error, all other calls return
+    /// [`ExportError::Incomplete`].
     pub fn write(&mut self, block: Planes<'_, F>) -> Result<(), ExportError> {
         if self.has_failed {
             return Err(ExportError::Incomplete);
@@ -180,7 +184,8 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
     ///
     /// Returns [`ExportError::Process`] if the input ended before the end of the range,
     /// [`ExportError::Io`] if the file cannot be written, the error of the format if the file
-    /// becomes too long, or [`ExportError::Incomplete`] if an earlier call returned an error.
+    /// becomes too long or cannot store a sample, or [`ExportError::Incomplete`] if an earlier call
+    /// returned an error.
     pub fn finish(mut self) -> Result<(W, Report), ExportError> {
         if self.has_failed {
             return Err(ExportError::Incomplete);

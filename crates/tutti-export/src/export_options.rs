@@ -54,6 +54,9 @@ impl ExportOptions {
     ///
     /// The channels are converted as by [`ProcessorOptions::channels`]. They are stored in the order
     /// that the format requires, which [`Exporter::output_spec`] returns.
+    ///
+    /// If a channel of the input has no speaker, all channels are converted by their index, also those
+    /// that have one.
     pub fn channels(&mut self, channels: impl Into<ChannelMap>) -> &mut Self {
         self.processor.channels(channels);
         self
@@ -102,7 +105,7 @@ impl ExportOptions {
     }
 
     /// Creates an exporter for audio with the channels and sample rate of `input`, and writes the
-    /// initial header of the file.
+    /// initial header of the file. An Ogg Vorbis file has none, and is only written later.
     ///
     /// `writer` must be empty, such as a file from [`File::create`](std::fs::File::create).
     ///

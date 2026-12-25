@@ -2,6 +2,7 @@
 
 use tutti_buffers::{ChannelMap, Speaker, SpeakerArrangement};
 use tutti_flac::CompressionLevel;
+use tutti_vorbis::Quality;
 
 /// A file format and its settings.
 #[derive(Clone, Debug, PartialEq)]
@@ -13,6 +14,8 @@ pub enum Format {
     Aiff(AiffOptions),
     /// FLAC.
     Flac(FlacOptions),
+    /// Ogg Vorbis, which does not store the exact samples.
+    Vorbis(VorbisOptions),
 }
 
 /// A sample format of a WAV file.
@@ -85,6 +88,28 @@ pub struct FlacOptions {
     pub(crate) compression_level: CompressionLevel,
 }
 
+/// The settings of an Ogg Vorbis file.
+///
+/// The samples are encoded as floats without dither. They can be from -1024 to 1024.
+///
+/// Nothing is written until the encoder has 10 to 40 seconds of common music, or more of quiet audio.
+/// So an error of the writer, such as a full disk, can appear late.
+///
+/// # Channels
+///
+/// A file with 1 to 8 channels has the speakers that the specification defines for their number. One
+/// with 9 to 255 channels has a map that is [`Discrete`](tutti_buffers::ChannelMap::Discrete).
+/// [`ExportOptions::channels`](crate::ExportOptions::channels) converts other audio, such as a few
+/// channels without speakers.
+///
+/// Files with 4 to 6 channels have back speakers, but no side speakers. So the side speakers of a
+/// layout such as [`Surround51`](tutti_buffers::SoundSystem::Surround51) become back speakers, with
+/// the same samples.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VorbisOptions {
+    pub(crate) quality: Quality,
+}
+
 impl WavOptions {
     /// Creates the settings of a file with the given samples.
     #[must_use]
@@ -130,6 +155,21 @@ impl FlacOptions {
     }
 }
 
+impl VorbisOptions {
+    /// Creates the settings of a file with the default quality.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Sets how similar the file is to the audio. A higher quality makes the file larger.
+    #[must_use]
+    pub fn quality(mut self, quality: Quality) -> Self {
+        self.quality = quality;
+        self
+    }
+}
+
 impl From<WavOptions> for Format {
     fn from(options: WavOptions) -> Self {
         Self::Wav(options)
@@ -145,6 +185,12 @@ impl From<AiffOptions> for Format {
 impl From<FlacOptions> for Format {
     fn from(options: FlacOptions) -> Self {
         Self::Flac(options)
+    }
+}
+
+impl From<VorbisOptions> for Format {
+    fn from(options: VorbisOptions) -> Self {
+        Self::Vorbis(options)
     }
 }
 
@@ -170,25 +216,66 @@ const MASK_ORDER: [Speaker; 18] = [
     Speaker::TopBackRight,
 ];
 
+/// The order of the speakers in Ogg Vorbis files. Each layout of the specification has some of them.
+const VORBIS_ORDER: [Speaker; 9] = [
+    Speaker::FrontLeft,
+    Speaker::FrontCenter,
+    Speaker::FrontRight,
+    Speaker::SideLeft,
+    Speaker::SideRight,
+    Speaker::BackLeft,
+    Speaker::BackRight,
+    Speaker::BackCenter,
+    Speaker::LowFrequency,
+];
+
 impl Format {
     /// Returns `channels` in the order in which a file stores them, and for each channel of the file
     /// its index in `channels`.
     pub(crate) fn file_order(&self, channels: ChannelMap) -> (ChannelMap, Vec<usize>) {
         let mut order: Vec<usize> = (0..channels.channels().count()).collect();
-        let (Self::Wav(_) | Self::Flac(_), ChannelMap::Speakers(arrangement)) = (self, channels)
-        else {
+        let file_order: &[Speaker] = match self {
+            Self::Wav(_) | Self::Flac(_) => &MASK_ORDER,
+            Self::Vorbis(_) => &VORBIS_ORDER,
+            // An AIFF file can have any order.
+            Self::Aiff(_) => return (channels, order),
+        };
+        let ChannelMap::Speakers(arrangement) = channels else {
             return (channels, order);
         };
-        let speakers = arrangement.as_slice();
-        // Speakers without a bit in the mask stay behind the others. The encoder decides whether it
-        // supports them.
+        let mut speakers = arrangement.as_slice().to_vec();
+        if matches!(self, Self::Vorbis(_)) {
+            name_surround_back(&mut speakers);
+        }
+        // Speakers that the format does not have stay behind the others. The encoder decides whether
+        // it supports them.
         order.sort_by_key(|&channel| {
-            let mut positions = MASK_ORDER.iter();
+            let mut positions = file_order.iter();
             let position = positions.position(|&speaker| speaker == speakers[channel]);
-            position.unwrap_or(MASK_ORDER.len())
+            position.unwrap_or(file_order.len())
         });
         let sorted = SpeakerArrangement::new(order.iter().map(|&channel| speakers[channel]))
             .expect("the speakers are those of another arrangement");
         (sorted.into(), order)
+    }
+}
+
+/// Replaces side speakers by back speakers if there are none at the back.
+fn name_surround_back(speakers: &mut [Speaker]) {
+    let is_back = |speaker: &Speaker| {
+        matches!(
+            speaker,
+            Speaker::BackLeft | Speaker::BackRight | Speaker::BackCenter
+        )
+    };
+    if speakers.iter().any(is_back) {
+        return;
+    }
+    for speaker in speakers {
+        match speaker {
+            Speaker::SideLeft => *speaker = Speaker::BackLeft,
+            Speaker::SideRight => *speaker = Speaker::BackRight,
+            _ => {}
+        }
     }
 }

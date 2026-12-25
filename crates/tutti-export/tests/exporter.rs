@@ -9,8 +9,8 @@ use tutti_buffers::{
 };
 use tutti_export::{
     AiffOptions, AiffSampleFormat, CompressionLevel, DitherShape, ExportError, ExportOptions,
-    FlacOptions, FlacSampleFormat, Format, ProcessError, ProcessorOptions, SpecError, WavOptions,
-    WavSampleFormat,
+    FlacOptions, FlacSampleFormat, Format, ProcessError, ProcessorOptions, Quality, SpecError,
+    VorbisOptions, WavOptions, WavSampleFormat,
 };
 use tutti_units::{Frame, SampleRate, Samples};
 
@@ -106,10 +106,11 @@ fn audio_is_converted() {
 #[test]
 fn block_size_does_not_change_the_file() {
     let audio = noise::<f32>(stereo(), 20_000);
-    let formats: [Format; 3] = [
+    let formats: [Format; 4] = [
         WavOptions::new(WavSampleFormat::I16).into(),
         AiffOptions::new(AiffSampleFormat::I24).into(),
         FlacOptions::new(FlacSampleFormat::I16).into(),
+        VorbisOptions::new().into(),
     ];
     for format in formats {
         let mut options = ExportOptions::new(format);
@@ -237,6 +238,211 @@ fn speakers_are_in_the_order_of_the_file() {
     check(flac().channels(side_first), back_first, &read_flac);
     let mut aiff = ExportOptions::new(AiffOptions::new(AiffSampleFormat::I16));
     check(&mut aiff, side_first, &read_aiff);
+}
+
+/// The energy of the errors of `decoded` relative to that of the samples, for a channel of each.
+///
+/// It is about 0.2 for noise in an Ogg Vorbis file, and more than 1 for different channels.
+fn error<F: Float>(audio: &AudioBuf<F>, from: usize, decoded: &AudioBuf<f32>, to: usize) -> f64 {
+    let samples = audio.as_planes().plane(from).iter();
+    let samples = samples.map(|sample| sample.to_f64());
+    let decoded = decoded.as_planes().plane(to).iter();
+    let errors = samples
+        .clone()
+        .zip(decoded)
+        .map(|(sample, &decoded)| (sample - f64::from(decoded)).powi(2));
+    errors.sum::<f64>() / samples.map(|sample| sample * sample).sum::<f64>()
+}
+
+/// An Ogg Vorbis file has the center before the right speaker, and the low frequencies at the end.
+#[test]
+fn speakers_of_vorbis_files() {
+    use Speaker::{BackCenter, BackLeft, BackRight, SideLeft, SideRight};
+    use Speaker::{FrontCenter, FrontLeft, FrontRight, LowFrequency};
+    let layouts: [(&[Speaker], &[usize]); 8] = [
+        (&[FrontCenter], &[0]),
+        (&[FrontRight, FrontLeft], &[1, 0]),
+        (&[FrontLeft, FrontRight, FrontCenter], &[0, 2, 1]),
+        (&[BackLeft, BackRight, FrontLeft, FrontRight], &[2, 3, 0, 1]),
+        (
+            &[FrontLeft, FrontRight, FrontCenter, BackLeft, BackRight],
+            &[0, 2, 1, 3, 4],
+        ),
+        (
+            &[
+                FrontLeft,
+                FrontRight,
+                FrontCenter,
+                LowFrequency,
+                BackLeft,
+                BackRight,
+            ],
+            &[0, 2, 1, 4, 5, 3],
+        ),
+        (
+            &[
+                FrontLeft,
+                FrontRight,
+                FrontCenter,
+                LowFrequency,
+                BackCenter,
+                SideLeft,
+                SideRight,
+            ],
+            &[0, 2, 1, 5, 6, 4, 3],
+        ),
+        (
+            &[
+                FrontLeft,
+                FrontRight,
+                FrontCenter,
+                LowFrequency,
+                BackLeft,
+                BackRight,
+                SideLeft,
+                SideRight,
+            ],
+            &[0, 2, 1, 6, 7, 4, 5, 3],
+        ),
+    ];
+    let options = ExportOptions::new(VorbisOptions::new());
+    for (speakers, order) in layouts {
+        let input = SpeakerArrangement::new(speakers.iter().copied()).unwrap();
+        let audio = noise::<f32>(SignalSpec::new(input.into(), RATE), 5000);
+        let decoded = tutti_vorbis::decode(&export(&options, &audio)).unwrap();
+        let expected = SpeakerArrangement::new(order.iter().map(|&from| speakers[from])).unwrap();
+        assert_eq!(decoded.spec().channels, expected.into());
+        assert_eq!(decoded.frames(), audio.frames());
+        for (channel, &from) in order.iter().enumerate() {
+            let error = error(&audio, from, &decoded, channel);
+            assert!(error < 0.5, "{speakers:?} {channel}: {error}");
+        }
+    }
+}
+
+/// Channels without speakers get those of `channels`, and more than 8 have none.
+#[test]
+fn unnamed_channels_in_vorbis_files() {
+    use Speaker::{BackLeft, BackRight, FrontCenter, FrontLeft, FrontRight};
+    let discrete = |count: u16| ChannelMap::Discrete(ChannelCount::from(count));
+    let speakers =
+        |speakers: [Speaker; 5]| ChannelMap::from(SpeakerArrangement::new(speakers).unwrap());
+    let check = |options: &ExportOptions, count, channels, order: &[usize]| {
+        let audio = noise::<f32>(SignalSpec::new(discrete(count), RATE), 5000);
+        let decoded = tutti_vorbis::decode(&export(options, &audio)).unwrap();
+        assert_eq!(decoded.spec().channels, channels);
+        for (channel, &from) in order.iter().enumerate() {
+            let error = error(&audio, from, &decoded, channel);
+            assert!(error < 0.5, "{channel}: {error}");
+        }
+    };
+    let mut options = ExportOptions::new(VorbisOptions::new());
+    check(&options, 9, discrete(9), &[0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    options.channels(speakers([
+        FrontLeft,
+        FrontRight,
+        FrontCenter,
+        BackLeft,
+        BackRight,
+    ]));
+    let in_file = speakers([FrontLeft, FrontCenter, FrontRight, BackLeft, BackRight]);
+    check(&options, 5, in_file, &[0, 2, 1, 3, 4]);
+}
+
+/// Nothing is written before there is enough audio, so a full disk is noticed later.
+#[test]
+fn full_disk_for_a_long_vorbis_file() {
+    let audio = noise::<f32>(stereo(), 1 << 18);
+    let disk = SmallDisk {
+        file: Cursor::new(Vec::new()),
+        max_len: 0,
+    };
+    let options = ExportOptions::new(VorbisOptions::new());
+    let mut exporter = options.create::<_, f32>(disk, stereo()).unwrap();
+    let error = (0..8).find_map(|_| exporter.write(audio.as_planes()).err());
+    assert!(matches!(error, Some(ExportError::Io(_))), "{error:?}");
+    let error = exporter.finish().map(drop).unwrap_err();
+    assert!(matches!(error, ExportError::Incomplete));
+}
+
+/// The only surround speakers of an Ogg Vorbis file are at the back.
+#[test]
+fn side_speakers_in_vorbis_files() {
+    use Speaker::{BackLeft, BackRight, FrontCenter, FrontLeft, FrontRight, LowFrequency};
+    use Speaker::{SideLeft, SideRight};
+    let speakers = |speakers: &[Speaker]| {
+        ChannelMap::from(SpeakerArrangement::new(speakers.iter().copied()).unwrap())
+    };
+    let options = ExportOptions::new(VorbisOptions::new());
+    let five = [FrontLeft, FrontCenter, FrontRight, BackLeft, BackRight];
+    for (input, expected, order) in [
+        (
+            speakers(&[FrontLeft, FrontRight, SideLeft, SideRight]),
+            speakers(&[FrontLeft, FrontRight, BackLeft, BackRight]),
+            &[0, 1, 2, 3][..],
+        ),
+        (
+            SoundSystem::Surround50.into(),
+            speakers(&five),
+            &[0, 2, 1, 3, 4],
+        ),
+        (
+            SoundSystem::Surround51.into(),
+            speakers(&[&five[..], &[LowFrequency]].concat()),
+            &[0, 2, 1, 4, 5, 3],
+        ),
+    ] {
+        let audio = noise::<f32>(SignalSpec::new(input, RATE), 5000);
+        let exporter = options.create::<_, f32>(Cursor::new(Vec::new()), audio.spec());
+        assert_eq!(exporter.unwrap().output_spec().channels, expected);
+        let decoded = tutti_vorbis::decode(&export(&options, &audio)).unwrap();
+        assert_eq!(decoded.spec().channels, expected);
+        for (channel, &from) in order.iter().enumerate() {
+            let error = error(&audio, from, &decoded, channel);
+            assert!(error < 0.5, "{input:?} {channel}: {error}");
+        }
+    }
+    // Other formats have both.
+    let audio = noise::<f32>(SignalSpec::new(SoundSystem::Surround51.into(), RATE), 100);
+    let file = tutti_wav::decode(&export(&wav(WavSampleFormat::I16), &audio)).unwrap();
+    assert_eq!(file.spec(), audio.spec());
+}
+
+#[test]
+fn quality_of_vorbis_files() {
+    let audio = noise::<f64>(stereo(), 20_000);
+    let export = |options: VorbisOptions| {
+        let file = export(&ExportOptions::new(options), &audio);
+        let decoded = tutti_vorbis::decode(&file).unwrap();
+        (file.len(), error(&audio, 0, &decoded, 0))
+    };
+    let (len, error) = export(VorbisOptions::new());
+    assert_eq!(
+        (len, error),
+        export(VorbisOptions::new().quality(Quality::default()))
+    );
+    let (min_len, max_error) = export(VorbisOptions::new().quality(Quality::MIN));
+    let (max_len, min_error) = export(VorbisOptions::new().quality(Quality::MAX));
+    assert!(min_len < len && len < max_len);
+    assert!(min_error < error && error < max_error);
+}
+
+/// Loud samples are not clipped, up to the limit of the encoder.
+#[test]
+fn loud_vorbis_files() {
+    let options = ExportOptions::new(VorbisOptions::new());
+    let export = |sample: f32| {
+        let audio = AudioBuf::from_mono(RATE, &[sample; 2000]);
+        options.export(Cursor::new(Vec::new()), &audio)
+    };
+    let (file, report) = export(4.0).unwrap();
+    assert_eq!(report.clipped_samples, 0);
+    let decoded = tutti_vorbis::decode(&file.into_inner()).unwrap();
+    assert!((decoded.as_planes().plane(0)[1000] - 4.0).abs() < 0.1);
+    let Err(ExportError::Vorbis(error)) = export(1025.0) else {
+        panic!("the sample is too loud");
+    };
+    assert_eq!(error, tutti_vorbis::EncodeError::InvalidSample);
 }
 
 /// Channels without speakers get those of the file by their index, before they are moved.
@@ -388,6 +594,11 @@ fn unsupported_audio() {
         create(&wav(WavSampleFormat::I16), fraction),
         ExportError::Wav(_)
     ));
+    let vorbis = ExportOptions::new(VorbisOptions::new());
+    assert!(matches!(create(&vorbis, fraction), ExportError::Vorbis(_)));
+    let height = SpeakerArrangement::new([Speaker::FrontLeft, Speaker::TopCenter]).unwrap();
+    let height = SignalSpec::new(height.into(), RATE);
+    assert!(matches!(create(&vorbis, height), ExportError::Vorbis(_)));
     let mut aiff = ExportOptions::new(AiffOptions::new(AiffSampleFormat::I16));
     let surround = SignalSpec::new(SoundSystem::Surround51.into(), RATE);
     aiff.channels(ChannelMap::Discrete(ChannelCount::from(5)));
@@ -490,10 +701,11 @@ impl Seek for SmallDisk {
 #[test]
 fn full_disk() {
     let audio = noise::<f32>(stereo(), 1000);
-    let formats: [Format; 3] = [
+    let formats: [Format; 4] = [
         WavOptions::new(WavSampleFormat::I16).into(),
         AiffOptions::new(AiffSampleFormat::I16).into(),
         FlacOptions::new(FlacSampleFormat::I16).into(),
+        VorbisOptions::new().into(),
     ];
     for format in formats {
         for max_len in [0, 1000] {
