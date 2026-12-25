@@ -38,6 +38,11 @@ impl Ratio {
         })
     }
 
+    /// Returns whether the rates are different.
+    pub(crate) fn changes_rate(self) -> bool {
+        self.input != self.output
+    }
+
     /// Returns the first frame of the output that is not before `frame` of the input.
     pub(crate) fn output_position(self, frame: u64) -> u64 {
         let position = (u128::from(frame) * self.output as u128).div_ceil(self.input as u128);

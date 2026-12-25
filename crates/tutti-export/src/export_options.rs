@@ -13,6 +13,8 @@ use crate::{ExportError, Exporter, Format, ProcessorOptions, RenderSample, Repor
 
 /// Options for how an [`Exporter`] converts audio and writes it to a file.
 ///
+/// The options of each [`Format`] also set the metadata of the file, such as its title and markers.
+///
 /// # Examples
 ///
 /// ```
@@ -81,7 +83,9 @@ impl ExportOptions {
     /// Sets the part of the audio to export, as [`ProcessorOptions::range`] does.
     ///
     /// If the range has an end, the length of the file is known, and
-    /// [`create`](Self::create) returns an error if it is too long for the format.
+    /// [`create`](Self::create) returns an error if it is too long for the format, or if the format
+    /// cannot store the position of a marker or loop in it. Otherwise such markers and loops are left
+    /// out, and regions are limited to 2^32 - 1 frames, which is 24 hours at 48 kHz.
     pub fn range(&mut self, range: impl RangeBounds<Frame>) -> &mut Self {
         self.processor.range(range);
         self
@@ -143,7 +147,10 @@ impl ExportOptions {
         spec.channels = channels;
         let len = processor.range_len();
         let quantizer = Quantizer::new(channels.channels(), self.dither, self.seed);
-        let writer = FileWriter::create(writer, &self.format, spec, len)?;
+        let (format, omitted) = processor.positions().convert(&self.format);
+        let writer = FileWriter::create(writer, &format, spec, len)?;
+        // Without an end, it is only known later which markers are in the file.
+        let unfinished_format = len.is_none().then(|| self.format.clone());
         Ok(Exporter::new(
             processor,
             spec,
@@ -151,6 +158,8 @@ impl ExportOptions {
             self.gain.to_amplitude().get(),
             quantizer,
             writer,
+            unfinished_format,
+            omitted,
         ))
     }
 

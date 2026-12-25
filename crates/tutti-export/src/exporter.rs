@@ -8,7 +8,8 @@ use tutti_dsp_quantization::Quantizer;
 use tutti_units::{Db, Frame};
 
 use crate::file_writer::FileWriter;
-use crate::{ProcessError, Processor, RenderSample, SpecError};
+use crate::positions::Omitted;
+use crate::{Format, ProcessError, Processor, RenderSample, SpecError};
 
 /// The number of frames to export at a time.
 const FRAMES_PER_BLOCK: usize = 1 << 14;
@@ -56,6 +57,9 @@ pub struct Exporter<W, F: RenderSample> {
     quantizer: Quantizer<f64>,
     samples: Vec<f64>,
     writer: FileWriter<W>,
+    /// The format with the positions in the input, if the end of the range is not known.
+    unfinished_format: Option<Format>,
+    omitted: Omitted,
     output_frames: u64,
     clipped_samples: u64,
     has_failed: bool,
@@ -73,6 +77,13 @@ pub struct Report {
     /// minimum or maximum. The dither counts, so a few samples close to full scale can be clipped
     /// in audio that is not too loud. Floats have no such range.
     pub clipped_samples: u64,
+    /// The number of markers that are not in the file, because they are outside the range or after the
+    /// end of the audio.
+    pub omitted_markers: usize,
+    /// The number of loops that are not in the file, because some of their frames are not, because
+    /// they have no frames at the sample rate of the file, or because the format cannot store their
+    /// positions.
+    pub omitted_loops: usize,
 }
 
 /// Audio cannot be exported.
@@ -100,6 +111,18 @@ pub enum ExportError {
     /// An Ogg Vorbis file cannot store the audio.
     #[error("an Ogg Vorbis file cannot store the audio")]
     Vorbis(#[from] tutti_vorbis::EncodeError),
+    /// A WAV file cannot store the metadata.
+    #[error("a WAV file cannot store the metadata")]
+    WavMetadata(#[from] tutti_wav::MetadataError),
+    /// An AIFF file cannot store the metadata.
+    #[error("an AIFF file cannot store the metadata")]
+    AiffMetadata(#[from] tutti_aiff::MetadataError),
+    /// A FLAC file cannot store the metadata.
+    #[error("a FLAC file cannot store the metadata")]
+    FlacMetadata(#[from] tutti_flac::MetadataError),
+    /// An Ogg Vorbis file cannot store the metadata.
+    #[error("an Ogg Vorbis file cannot store the metadata")]
+    VorbisMetadata(#[from] tutti_vorbis::MetadataError),
     /// The range is longer than a file of the format can be.
     #[error("the range has {} frames, but the file can have at most {}", frames.get(), max.get())]
     TooLong {
@@ -120,6 +143,7 @@ pub enum ExportError {
 }
 
 impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
+    #[expect(clippy::too_many_arguments, reason = "only the options call this")]
     pub(crate) fn new(
         processor: Processor<F>,
         spec: SignalSpec,
@@ -127,6 +151,8 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
         gain: f64,
         quantizer: Quantizer<f64>,
         writer: FileWriter<W>,
+        unfinished_format: Option<Format>,
+        omitted: Omitted,
     ) -> Self {
         Self {
             processor,
@@ -136,6 +162,8 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
             quantizer,
             samples: Vec::new(),
             writer,
+            unfinished_format,
+            omitted,
             output_frames: 0,
             clipped_samples: 0,
             has_failed: false,
@@ -199,6 +227,7 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
             return Err(ExportError::Incomplete);
         }
         let input_frames = self.processor.position();
+        let positions = self.processor.final_positions();
         let rest = self.processor.finish()?;
         encode(
             rest.as_interleaved(),
@@ -210,10 +239,17 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
             &mut self.output_frames,
             &mut self.clipped_samples,
         )?;
+        if let Some(format) = &self.unfinished_format {
+            let (format, omitted) = positions.convert(format);
+            self.writer.set_metadata(&format)?;
+            self.omitted = omitted;
+        }
         let report = Report {
             input_frames,
             output_frames: Frame::new(self.output_frames),
             clipped_samples: self.clipped_samples,
+            omitted_markers: self.omitted.markers,
+            omitted_loops: self.omitted.loops,
         };
         Ok((self.writer.finish()?, report))
     }

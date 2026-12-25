@@ -6,7 +6,7 @@ Export of rendered audio to WAV, AIFF, FLAC and Ogg Vorbis files, as part of [Tu
 - **Any destination:** files are written with `std::io::Write` and `Seek`.
 - **Exact timing:** the first frame of the file is at the time of the first frame of the audio, and the length is exact. No delay of the resampler remains.
 - **Exact ranges:** adjacent ranges of the same audio join without a difference, also if they are resampled. In Ogg Vorbis files only the length is exact, because the samples are not stored exactly.
-- **No silent changes:** channels without a place in the file, missing audio and samples that are not numbers are errors, and clipped samples are counted. Only the low-frequency channel is left out if the file has none, as in ITU-R BS.775, and ambisonic components that the file does not have.
+- **No silent changes:** channels without a place in the file, missing audio and samples that are not numbers are errors. Clipped samples are counted, and also markers and loops outside the file. Only the low-frequency channel is left out if the file has none, as in ITU-R BS.775, and ambisonic components that the file does not have.
 
 ## Example
 
@@ -48,6 +48,10 @@ For other encoders, `ProcessorOptions` and `Processor` do the conversion without
 4. **Range:** cut after resampling, so that its ends have the influence of the audio around it.
 5. **Gain:** applied to all channels. `Measurement` and `Levels` measure loudness and true peaks by ITU-R BS.1770-5, and `Normalization` returns the gain for a target, also for a group of files.
 6. **Samples:** for integers, dither is added and the samples are rounded, by [`Quantizer`](https://github.com/tutti-audio/tutti-dsp). The channels are in the order that the format requires. The only pair of side speakers becomes back speakers in an Ogg Vorbis file, which has no side speakers in such a layout.
+
+## Metadata
+
+The options of each format set the texts of the file, and also pictures, markers, loops and the broadcast extension if the crate of the format supports them. They have the types of that crate, which are available as `tutti_export::tutti_wav` and so on. Positions are those in the audio to export, and are converted to the range and sample rate of the file.
 
 The crate needs `std`.
 
