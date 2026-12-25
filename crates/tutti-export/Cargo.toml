@@ -14,6 +14,21 @@ exclude = ["tests/"]
 [lints]
 workspace = true
 
+[dependencies]
+# The resampler.
+rubato.workspace = true
+# The blocks of audio, the channel map and the float formats. With `audioadapter`, `rubato` reads and
+# writes its blocks.
+tutti-buffers = { workspace = true, features = ["audioadapter"] }
+# The conversion between channel maps.
+tutti-dsp-spatial.workspace = true
+# `Frame`, `Samples` and `SampleRate`.
+tutti-units.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tutti-nodes-stream.workspace = true
+
 [package.metadata.docs.rs]
 all-features = true
 rustdoc-args = ["--cfg", "docsrs"]
