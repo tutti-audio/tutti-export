@@ -5,7 +5,7 @@ use std::io::{self, Seek, Write};
 
 use tutti_buffers::{Float, Interleaved, Planes, SignalSpec};
 use tutti_dsp_quantization::Quantizer;
-use tutti_units::Frame;
+use tutti_units::{Db, Frame};
 
 use crate::file_writer::FileWriter;
 use crate::{ProcessError, Processor, RenderSample, SpecError};
@@ -49,6 +49,8 @@ pub struct Exporter<W, F: RenderSample> {
     spec: SignalSpec,
     /// The index in the output of the processor for each channel of the file.
     order: Vec<usize>,
+    /// The factor of all samples.
+    gain: f64,
     /// The samples are quantized as `f64`, because `f32` is too coarse for the dither of more than 16
     /// bits.
     quantizer: Quantizer<f64>,
@@ -106,6 +108,9 @@ pub enum ExportError {
         /// The maximum number of frames of the file.
         max: Frame,
     },
+    /// The gain is more than 200 dB or not a number.
+    #[error("the gain of {} dB is more than 200 dB or not a number", .0.get())]
+    InvalidGain(Db),
     /// The writer already has data, which would be overwritten or remain behind the file.
     #[error("the writer is not empty")]
     NotEmpty,
@@ -119,6 +124,7 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
         processor: Processor<F>,
         spec: SignalSpec,
         order: Vec<usize>,
+        gain: f64,
         quantizer: Quantizer<f64>,
         writer: FileWriter<W>,
     ) -> Self {
@@ -126,6 +132,7 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
             processor,
             spec,
             order,
+            gain,
             quantizer,
             samples: Vec::new(),
             writer,
@@ -160,6 +167,7 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
             encode(
                 converted,
                 &self.order,
+                self.gain,
                 &mut self.samples,
                 &mut self.quantizer,
                 &mut self.writer,
@@ -195,6 +203,7 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
         encode(
             rest.as_interleaved(),
             &self.order,
+            self.gain,
             &mut self.samples,
             &mut self.quantizer,
             &mut self.writer,
@@ -237,10 +246,16 @@ impl<W, F: RenderSample> Exporter<W, F> {
     }
 }
 
-/// Moves the channels of `converted` to the order of the file, quantizes it and writes it.
+/// Moves the channels of `converted` to the order of the file, applies the gain, quantizes the
+/// samples and writes them.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the fields are borrowed separately"
+)]
 fn encode<W: Write + Seek, F: Float>(
     converted: Interleaved<'_, F>,
     order: &[usize],
+    gain: f64,
     samples: &mut Vec<f64>,
     quantizer: &mut Quantizer<f64>,
     writer: &mut FileWriter<W>,
@@ -249,7 +264,7 @@ fn encode<W: Write + Seek, F: Float>(
 ) -> Result<(), ExportError> {
     samples.clear();
     for frame in converted.iter() {
-        samples.extend(order.iter().map(|&channel| frame[channel].to_f64()));
+        samples.extend(order.iter().map(|&channel| frame[channel].to_f64() * gain));
     }
     let block = Interleaved::new(samples, converted.channels())
         .expect("the block has the samples of `converted`");

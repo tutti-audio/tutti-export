@@ -32,6 +32,7 @@ debug_assert_with_mut_call = "warn"
 tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "5ba5af1729552df9b686dbcba6433aa4e1d9e856", version = "0.1.0", default-features = false }
 tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "a27ef17c6400418fc75780d3cdbb0e857833e7fe", version = "0.1.0", default-features = false }
 tutti-dsp-spatial = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "626356ce0209eb01f5d4990bffe869b0281b09df", version = "0.1.0", default-features = false }
+tutti-dsp-dynamics = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "626356ce0209eb01f5d4990bffe869b0281b09df", version = "0.1.0", default-features = false }
 tutti-dsp-quantization = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "626356ce0209eb01f5d4990bffe869b0281b09df", version = "0.1.0", default-features = false }
 tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "43f544a616d4d66e77a98f5a16332822bdb601af", version = "0.1.0" }
 tutti-aiff = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "43f544a616d4d66e77a98f5a16332822bdb601af", version = "0.1.0" }

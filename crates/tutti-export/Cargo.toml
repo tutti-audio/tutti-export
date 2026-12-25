@@ -25,6 +25,8 @@ tutti-wav.workspace = true
 # The blocks of audio, the channel map and the float formats. With `audioadapter`, `rubato` reads and
 # writes its blocks.
 tutti-buffers = { workspace = true, features = ["audioadapter"] }
+# The meters of the loudness and the true peak.
+tutti-dsp-dynamics.workspace = true
 # The conversion to the samples of a file, with dither.
 tutti-dsp-quantization.workspace = true
 # The conversion between channel maps.

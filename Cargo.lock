@@ -521,6 +521,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "tutti-dsp-dynamics"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-dsp?rev=626356ce0209eb01f5d4990bffe869b0281b09df#626356ce0209eb01f5d4990bffe869b0281b09df"
+dependencies = [
+ "num-complex",
+ "thiserror",
+ "tutti-buffers",
+ "tutti-dsp-delay-line",
+ "tutti-dsp-fir",
+ "tutti-dsp-interpolation",
+ "tutti-dsp-lti",
+ "tutti-dsp-recursive-design",
+ "tutti-dsp-section",
+ "tutti-units",
+]
+
+[[package]]
+name = "tutti-dsp-fir"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-dsp?rev=626356ce0209eb01f5d4990bffe869b0281b09df#626356ce0209eb01f5d4990bffe869b0281b09df"
+dependencies = [
+ "num-complex",
+ "thiserror",
+ "tutti-buffers",
+ "tutti-dsp-lti",
+ "tutti-dsp-window",
+ "tutti-units",
+]
+
+[[package]]
 name = "tutti-dsp-interpolation"
 version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-dsp?rev=626356ce0209eb01f5d4990bffe869b0281b09df#626356ce0209eb01f5d4990bffe869b0281b09df"
@@ -645,6 +675,7 @@ dependencies = [
  "thiserror",
  "tutti-aiff",
  "tutti-buffers",
+ "tutti-dsp-dynamics",
  "tutti-dsp-quantization",
  "tutti-dsp-spatial",
  "tutti-flac",

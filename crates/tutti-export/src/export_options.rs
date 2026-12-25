@@ -5,9 +5,10 @@ use std::ops::RangeBounds;
 
 use tutti_buffers::{AudioBuf, ChannelMap, SignalSpec};
 use tutti_dsp_quantization::{DitherShape, Quantizer};
-use tutti_units::{Frame, SampleRate, Samples};
+use tutti_units::{Db, Frame, SampleRate, Samples};
 
 use crate::file_writer::FileWriter;
+use crate::normalization::MAX_GAIN;
 use crate::{ExportError, Exporter, Format, ProcessorOptions, RenderSample, Report};
 
 /// Options for how an [`Exporter`] converts audio and writes it to a file.
@@ -33,6 +34,7 @@ use crate::{ExportError, Exporter, Format, ProcessorOptions, RenderSample, Repor
 pub struct ExportOptions {
     format: Format,
     processor: ProcessorOptions,
+    gain: Db,
     dither: Option<DitherShape>,
     seed: u64,
 }
@@ -45,6 +47,7 @@ impl ExportOptions {
         Self {
             format: format.into(),
             processor: ProcessorOptions::new(),
+            gain: Db::UNITY,
             dither: Some(DitherShape::Triangular),
             seed: 0,
         }
@@ -84,6 +87,16 @@ impl ExportOptions {
         self
     }
 
+    /// Sets the gain, such as that of a [`Normalization`](crate::Normalization). The default is 0 dB,
+    /// which does not change the samples.
+    ///
+    /// It can be at most 200 dB. Negative infinity makes the file silent, except for the
+    /// [`dither`](Self::dither).
+    pub fn gain(&mut self, gain: Db) -> &mut Self {
+        self.gain = gain;
+        self
+    }
+
     /// Sets the noise that is added before samples are rounded to integers, or `None` for no noise.
     /// The default is [`DitherShape::Triangular`].
     ///
@@ -119,6 +132,9 @@ impl ExportOptions {
         writer: W,
         input: SignalSpec,
     ) -> Result<Exporter<W, F>, ExportError> {
+        if self.gain.get().is_nan() || self.gain.get() > MAX_GAIN {
+            return Err(ExportError::InvalidGain(self.gain));
+        }
         let processor = self.processor.processor(input)?;
         // The channels are only moved after their conversion, which does not know the speakers of
         // unnamed channels.
@@ -128,7 +144,14 @@ impl ExportOptions {
         let len = processor.range_len();
         let quantizer = Quantizer::new(channels.channels(), self.dither, self.seed);
         let writer = FileWriter::create(writer, &self.format, spec, len)?;
-        Ok(Exporter::new(processor, spec, order, quantizer, writer))
+        Ok(Exporter::new(
+            processor,
+            spec,
+            order,
+            self.gain.to_amplitude().get(),
+            quantizer,
+            writer,
+        ))
     }
 
     /// Exports a whole buffer to an empty writer, and returns the writer and what was exported.
