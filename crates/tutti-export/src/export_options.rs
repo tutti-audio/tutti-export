@@ -12,6 +12,7 @@ use crate::fades::{Fade, FadeIn, FadeOut};
 use crate::file_writer::FileWriter;
 use crate::normalization::MAX_GAIN;
 use crate::output::Output;
+use crate::peak_limiter::PeakLimiter;
 use crate::{ExportError, Exporter, Format, ProcessorOptions, RenderSample, Report};
 
 /// Options for how an [`Exporter`] converts audio and writes it to a file.
@@ -40,6 +41,7 @@ pub struct ExportOptions {
     format: Format,
     processor: ProcessorOptions,
     gain: Db,
+    max_true_peak: Option<Db>,
     fade_in: Option<Fade>,
     fade_out: Option<Fade>,
     dither: Option<DitherShape>,
@@ -55,6 +57,7 @@ impl ExportOptions {
             format: format.into(),
             processor: ProcessorOptions::new(),
             gain: Db::UNITY,
+            max_true_peak: None,
             fade_in: None,
             fade_out: None,
             dither: Some(DitherShape::Triangular),
@@ -105,6 +108,39 @@ impl ExportOptions {
     /// [`dither`](Self::dither).
     pub fn gain(&mut self, gain: Db) -> &mut Self {
         self.gain = gain;
+        self
+    }
+
+    /// Sets the maximum true peak, relative to full scale, or `None` for no maximum. The default is
+    /// `None`.
+    ///
+    /// A limiter lowers the gain of all channels around higher peaks, after the [`gain`](Self::gain) is
+    /// applied. The gain falls in the 5 ms before a peak and returns in about 0.5 s after it. A file that
+    /// starts or ends suddenly has a true peak there that is higher than its samples.
+    ///
+    /// Audio is not changed if its true peak is at least 1 dB below the maximum. Closer to it, the gain
+    /// can be lowered by up to about 1 dB, because the limiter measures true peaks less exactly than
+    /// [`Levels`](crate::Levels). So do not set a maximum if the gain of a
+    /// [`Normalization`](crate::Normalization) already keeps the peaks below it.
+    ///
+    /// To export to a loudness that the peaks do not allow, set the gain to the difference between the
+    /// loudness and [`Levels::integrated_loudness`](crate::Levels::integrated_loudness). The limiter
+    /// makes the file quieter than that. Measure the file to know by how much, and add the difference to
+    /// the gain to get closer. Some audio cannot become that loud.
+    ///
+    /// # Limits
+    ///
+    /// - **Peaks between samples:** no sample exceeds the maximum before the file is encoded, but the
+    ///   audio between them can. [`Levels`](crate::Levels) of music are usually less than 0.2 dB higher,
+    ///   and those of noise less than 1 dB.
+    /// - **Encoding:** the peaks can become higher, as [`Normalization`](crate::Normalization) describes.
+    ///   With a maximum of 0 dB, some samples of integer formats can be clipped, because 0 dB is one step
+    ///   above their highest value. A maximum of -0.1 dB is enough for 16 bits or more.
+    /// - **Adjacent ranges:** the limiter does not know the audio outside the range. So files of adjacent
+    ///   ranges can have different gains where they join. Export the whole audio if they must join.
+    /// - **Stems:** the limited stems of a song do not add up to its limited mix.
+    pub fn max_true_peak(&mut self, max: impl Into<Option<Db>>) -> &mut Self {
+        self.max_true_peak = max.into();
         self
     }
 
@@ -164,6 +200,11 @@ impl ExportOptions {
         if self.gain.get().is_nan() || self.gain.get() > MAX_GAIN {
             return Err(ExportError::InvalidGain(self.gain));
         }
+        if let Some(max) = self.max_true_peak
+            && !PeakLimiter::supports(max)
+        {
+            return Err(ExportError::InvalidMaxTruePeak(max));
+        }
         let processor = self.processor.processor(input)?;
         // The channels are only moved after their conversion, which does not know the speakers of
         // unnamed channels.
@@ -171,6 +212,10 @@ impl ExportOptions {
         let (channels, order) = self.format.file_order(spec.channels);
         spec.channels = channels;
         let len = processor.range_len();
+        let limiter = self.max_true_peak.map(|max| {
+            PeakLimiter::new(spec, max).ok_or(ExportError::UnsupportedLimiterRate(spec.rate))
+        });
+        let limiter = limiter.transpose()?;
         let positions = processor.positions();
         let convert_fade = |fade: Fade| Fade {
             len: positions.fade_len(fade.len),
@@ -186,6 +231,7 @@ impl ExportOptions {
             channels: count,
             order,
             gain: self.gain.to_amplitude().get(),
+            limiter,
             fade_in: self
                 .fade_in
                 .map(|fade| FadeIn::new(convert_fade(fade), count)),

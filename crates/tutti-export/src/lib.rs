@@ -10,6 +10,7 @@ mod format;
 mod measurement;
 mod normalization;
 mod output;
+mod peak_limiter;
 mod positions;
 mod processor;
 mod processor_options;
