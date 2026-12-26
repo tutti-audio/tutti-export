@@ -48,24 +48,24 @@ serde = [
 # The resampler. The default features are the FFT resampler, which is the only one used here.
 rubato = { version = "5.1.1", default-features = false, features = ["fft_resampler"] }
 # The encoders of the files.
-tutti-aiff = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "881a7f158582cafa9ef6c594981c6d7b7828fb47", version = "0.1.0" }
-tutti-flac = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "881a7f158582cafa9ef6c594981c6d7b7828fb47", version = "0.1.0" }
-tutti-vorbis = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "881a7f158582cafa9ef6c594981c6d7b7828fb47", version = "0.1.0" }
-tutti-mp3 = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "881a7f158582cafa9ef6c594981c6d7b7828fb47", version = "0.1.0" }
-tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "881a7f158582cafa9ef6c594981c6d7b7828fb47", version = "0.1.0" }
+tutti-aiff = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "0d07e7d101bc06aefd5004f735cd919679d6a467", version = "0.1.0" }
+tutti-flac = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "0d07e7d101bc06aefd5004f735cd919679d6a467", version = "0.1.0" }
+tutti-vorbis = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "0d07e7d101bc06aefd5004f735cd919679d6a467", version = "0.1.0" }
+tutti-mp3 = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "0d07e7d101bc06aefd5004f735cd919679d6a467", version = "0.1.0" }
+tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "0d07e7d101bc06aefd5004f735cd919679d6a467", version = "0.1.0" }
 # The blocks of audio, the channel map and the float formats. With `audioadapter`, `rubato` reads and
 # writes its blocks.
-tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "c7a169b9d93cc75959d4bd389025eefb3ce7f18a", version = "0.1.0", default-features = false, features = ["audioadapter"] }
+tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "a2f1975955dc308825c7a4c0921b17328e0f5970", version = "0.1.0", default-features = false, features = ["audioadapter"] }
 # The meters of the loudness and the true peak, and the limiter.
-tutti-dsp-dynamics = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "619fb36814a7db73c835db5a59451022f4d164bc", version = "0.1.0", default-features = false }
+tutti-dsp-dynamics = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "484f221aa5d0c4d33af2a37b8ecb395efabda43c", version = "0.1.0", default-features = false }
 # The curves of the fades.
-tutti-dsp-interpolation = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "619fb36814a7db73c835db5a59451022f4d164bc", version = "0.1.0", default-features = false }
+tutti-dsp-interpolation = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "484f221aa5d0c4d33af2a37b8ecb395efabda43c", version = "0.1.0", default-features = false }
 # The conversion to the samples of a file, with dither.
-tutti-dsp-quantization = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "619fb36814a7db73c835db5a59451022f4d164bc", version = "0.1.0", default-features = false }
+tutti-dsp-quantization = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "484f221aa5d0c4d33af2a37b8ecb395efabda43c", version = "0.1.0", default-features = false }
 # The conversion between channel maps.
-tutti-dsp-spatial = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "619fb36814a7db73c835db5a59451022f4d164bc", version = "0.1.0", default-features = false }
+tutti-dsp-spatial = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "484f221aa5d0c4d33af2a37b8ecb395efabda43c", version = "0.1.0", default-features = false }
 # `Frame`, `Samples` and `SampleRate`.
-tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "3c1b1b05e59207b4966eac702d26c956ed9b8d39", version = "0.1.0", default-features = false }
+tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "c0a9542c92841c351a762ac4931d39a9cc3d3a05", version = "0.1.0", default-features = false }
 thiserror = "2"
 serde = { version = "1.0.230", optional = true, features = ["derive"] }
 
@@ -73,7 +73,7 @@ serde = { version = "1.0.230", optional = true, features = ["derive"] }
 # The `serde` feature's tests.
 serde_json = "1.0.100"
 # Another resampling of whole files with `rubato`, which has the same rules, for tests.
-tutti-nodes-stream = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "55d4a54fe232dd957f8c066c914187ef6888b04e" }
+tutti-nodes-stream = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "972661a41e416aac82aee52d8ff4089dd99637d8" }
 
 [package.metadata.docs.rs]
 all-features = true
