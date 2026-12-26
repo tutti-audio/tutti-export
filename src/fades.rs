@@ -11,6 +11,7 @@ const FRAMES_PER_BLOCK: usize = 1 << 14;
 
 /// The length and the curve of a fade.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub(crate) struct Fade {
     pub(crate) len: Samples,
     pub(crate) law: FadeLaw,

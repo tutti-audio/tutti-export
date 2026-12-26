@@ -28,6 +28,19 @@ missing_errors_doc = "warn"
 missing_panics_doc = "warn"
 debug_assert_with_mut_call = "warn"
 
+[features]
+# `Serialize` and `Deserialize` of the settings of an export. Off by default.
+serde = [
+    "dep:serde",
+    "tutti-buffers/serde",
+    "tutti-units/serde",
+    "tutti-dsp-interpolation/serde",
+    "tutti-dsp-quantization/serde",
+    "tutti-flac/serde",
+    "tutti-vorbis/serde",
+    "tutti-mp3/serde",
+]
+
 [dependencies]
 # The tutti-audio crates are pinned by revision of their repositories until they are on crates.io.
 # `tutti-units` and `tutti-buffers` are the revisions `tutti-dsp` pins, or their types do not unify.
@@ -54,8 +67,11 @@ tutti-dsp-spatial = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "0
 # `Frame`, `Samples` and `SampleRate`.
 tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "07e77f48e05c94cc8afdfb6f98e0539a59d60da0", version = "0.1.0", default-features = false }
 thiserror = "2"
+serde = { version = "1.0.230", optional = true, features = ["derive"] }
 
 [dev-dependencies]
+# The `serde` feature's tests.
+serde_json = "1.0.100"
 # Another resampling of whole files with `rubato`, which has the same rules, for tests.
 tutti-nodes-stream = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "16860185a9f26e772a89628d6b058fb0481976e0" }
 

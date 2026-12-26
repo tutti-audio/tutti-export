@@ -38,6 +38,7 @@ pub(crate) const MAX_GAIN: f64 = 200.0;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Normalization {
     max_true_peak: Db,
     loudness: Option<Db>,

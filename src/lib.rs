@@ -16,6 +16,8 @@ mod processor;
 mod processor_options;
 mod resampler;
 mod sample;
+#[cfg(feature = "serde")]
+mod saved;
 mod tail;
 
 pub use export_options::ExportOptions;

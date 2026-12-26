@@ -33,6 +33,8 @@ const FRAMES_PER_BLOCK: usize = 1 << 16;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct ProcessorOptions {
     channels: Option<ChannelMap>,
     sample_rate: Option<SampleRate>,

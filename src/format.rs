@@ -8,6 +8,7 @@ use tutti_vorbis::Quality;
 /// A file format and its settings.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Format {
     /// WAV, or RF64 for larger files.
     Wav(WavOptions),
@@ -24,6 +25,7 @@ pub enum Format {
 /// A sample format of a WAV file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum WavSampleFormat {
     /// Unsigned 8-bit integers.
     U8,
@@ -42,6 +44,7 @@ pub enum WavSampleFormat {
 /// A sample format of an AIFF file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum AiffSampleFormat {
     /// Signed 8-bit integers.
     I8,
@@ -60,6 +63,7 @@ pub enum AiffSampleFormat {
 /// A sample format of a FLAC file, which cannot store floats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum FlacSampleFormat {
     /// Signed 8-bit integers.
     I8,
@@ -99,30 +103,105 @@ pub enum FlacSampleFormat {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct WavOptions {
     pub(crate) sample_format: WavSampleFormat,
     pub(crate) allows_rf64: bool,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            skip_deserializing,
+            skip_serializing_if = "Vec::is_empty",
+            serialize_with = "crate::saved::markers"
+        )
+    )]
     pub(crate) markers: Vec<tutti_wav::Marker>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            skip_deserializing,
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "crate::saved::instrument"
+        )
+    )]
     pub(crate) instrument: Option<tutti_wav::Instrument>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            skip_deserializing,
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "crate::saved::broadcast_extension"
+        )
+    )]
     pub(crate) broadcast_extension: Option<Box<tutti_wav::BroadcastExtension>>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            skip_deserializing,
+            skip_serializing_if = "Vec::is_empty",
+            serialize_with = "crate::saved::info"
+        )
+    )]
     pub(crate) info: Vec<tutti_wav::InfoText>,
 }
 
 /// The settings of an AIFF file.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct AiffOptions {
     pub(crate) sample_format: AiffSampleFormat,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            skip_deserializing,
+            skip_serializing_if = "Vec::is_empty",
+            serialize_with = "crate::saved::markers"
+        )
+    )]
     pub(crate) markers: Vec<tutti_aiff::Marker>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            skip_deserializing,
+            skip_serializing_if = "Option::is_none",
+            serialize_with = "crate::saved::instrument"
+        )
+    )]
     pub(crate) instrument: Option<tutti_aiff::Instrument>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            skip_deserializing,
+            skip_serializing_if = "crate::saved::no_texts",
+            serialize_with = "crate::saved::text_chunks"
+        )
+    )]
     pub(crate) text_chunks: tutti_aiff::TextChunks,
 }
 
 /// The settings of a FLAC file.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FlacOptions {
     pub(crate) sample_format: FlacSampleFormat,
     pub(crate) compression_level: CompressionLevel,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            skip_deserializing,
+            skip_serializing_if = "Vec::is_empty",
+            serialize_with = "crate::saved::comment_fields"
+        )
+    )]
     pub(crate) comment_fields: Vec<tutti_flac::CommentField>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            skip_deserializing,
+            skip_serializing_if = "Vec::is_empty",
+            serialize_with = "crate::saved::pictures"
+        )
+    )]
     pub(crate) pictures: Vec<tutti_flac::Picture>,
 }
 
@@ -144,8 +223,18 @@ pub struct FlacOptions {
 /// layout such as [`Surround51`](tutti_buffers::SoundSystem::Surround51) become back speakers, with
 /// the same samples.
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct VorbisOptions {
     pub(crate) quality: Quality,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            skip_deserializing,
+            skip_serializing_if = "Vec::is_empty",
+            serialize_with = "crate::saved::comment_fields"
+        )
+    )]
     pub(crate) comment_fields: Vec<tutti_vorbis::CommentField>,
 }
 
@@ -184,8 +273,18 @@ pub struct VorbisOptions {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 pub struct Mp3Options {
     pub(crate) bit_rate: Option<BitRate>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(
+            skip_deserializing,
+            skip_serializing_if = "Vec::is_empty",
+            serialize_with = "crate::saved::id3v2_frames"
+        )
+    )]
     pub(crate) id3v2_frames: Vec<tutti_mp3::Id3v2Frame>,
 }
 

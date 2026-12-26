@@ -64,6 +64,14 @@ The options of each format set the texts of the file, and also pictures, markers
 
 The crate needs `std`. The sample, channel map and buffer types are from [tutti-buffers](https://github.com/tutti-audio/tutti-buffers), the algorithms from [tutti-dsp](https://github.com/tutti-audio/tutti-dsp) and [`rubato`](https://crates.io/crates/rubato), and the encoders from [tutti-audio-formats](https://github.com/tutti-audio/tutti-audio-formats).
 
+## Saving settings
+
+With the `serde` feature, which is off by default, `ExportOptions`, `Format`, the settings of each
+format, the sample formats, `ProcessorOptions` and `Normalization` implement `Serialize` and
+`Deserialize`. Metadata belongs to one file, so saving settings that carry markers, an instrument, a
+broadcast extension, texts, comment fields, pictures or ID3v2 frames is an error that names what
+they carry.
+
 ## Minimum Rust version
 
 Rust 1.100, the toolchain `rust-toolchain.toml` pins. Raising it is a minor release.

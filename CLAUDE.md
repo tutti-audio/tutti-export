@@ -26,6 +26,7 @@ cargo deny check
 - No trait over formats and no public trait for a destination.
 - What cannot be converted exactly as asked is an error. Nothing is dropped, clipped or replaced without an error or a report.
 - `#![forbid(unsafe_code)]`.
+- A new settings type comes with serde, behind the `serde` feature.
 
 ## Naming and documentation
 

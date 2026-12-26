@@ -37,6 +37,7 @@ use crate::{ExportError, Exporter, Format, ProcessorOptions, RenderSample, Repor
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ExportOptions {
     format: Format,
     processor: ProcessorOptions,
@@ -44,6 +45,11 @@ pub struct ExportOptions {
     max_true_peak: Option<Db>,
     fade_in: Option<Fade>,
     fade_out: Option<Fade>,
+    // Required: left out, it would read as no dither, which is not what `new` sets.
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "serde::Deserialize::deserialize")
+    )]
     dither: Option<DitherShape>,
     seed: u64,
 }
