@@ -67,8 +67,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 1. Splitting the audio into different blocks does not change the file's sound.
 2. The file starts where the audio starts and has the exact length. Some programs add a short
    silence to MP3 files.
-3. Ranges exported one after the other join without a gap. The lossy formats (Ogg Vorbis, MP3)
-   and the optional limiter are the exceptions to "without a difference".
+3. Parts of a song exported one after the other join without a gap, and sound as if exported in
+   one go. Ogg Vorbis, MP3 and the optional limiter change the samples near a join a little.
 4. What cannot be stored as asked is an error, never a silent change.
 
 The crate documentation states each of these exactly, with the order of the conversion steps.
