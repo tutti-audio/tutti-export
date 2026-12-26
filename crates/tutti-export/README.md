@@ -36,7 +36,7 @@ assert_eq!(report.clipped_samples, 0);
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-`ExportOptions::export` exports a whole buffer. `ExportOptions::range` exports only a part of the audio, and `Exporter::needed_frames` says how much must be rendered for it.
+`ExportOptions::export` exports a whole buffer. `ExportOptions::range` exports only a part of the audio, and `Exporter::needed_frames` says how much must be rendered for it. `Tail` finds where the sound ends that remains after a song, such as that of a reverb.
 
 For other encoders, `ProcessorOptions` and `Processor` do the conversion without a file.
 
