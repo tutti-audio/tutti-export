@@ -16,6 +16,7 @@ mod processor;
 mod processor_options;
 mod resampler;
 mod sample;
+mod tail;
 
 pub use export_options::ExportOptions;
 pub use exporter::{ExportError, Exporter, Report};
@@ -28,6 +29,7 @@ pub use normalization::{Adjustment, Normalization, NormalizationError};
 pub use processor::{ProcessError, Processor};
 pub use processor_options::{ConvertError, ProcessorOptions, SpecError};
 pub use sample::RenderSample;
+pub use tail::Tail;
 #[doc(no_inline)]
 pub use tutti_dsp_interpolation::FadeLaw;
 #[doc(no_inline)]
