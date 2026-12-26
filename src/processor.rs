@@ -21,18 +21,20 @@ const MAX_ABSOLUTE_VALUE: f64 = 1e18;
 
 /// Converts the channels and the sample rate of audio, and returns a range of it.
 ///
-/// It is created by [`ProcessorOptions::processor`](crate::ProcessorOptions::processor). The audio is
-/// passed in blocks of any size, which does not change the result.
+/// It does what an export does before the file is written, without writing one. Use it to feed
+/// another encoder. Create one with
+/// [`ProcessorOptions::processor`](crate::ProcessorOptions::processor), or call
+/// [`ProcessorOptions::convert`](crate::ProcessorOptions::convert) for a whole buffer.
 ///
-/// The output is interleaved, as encoders take it. Its first frame is the first one that is not before
-/// the start of the range. The delay of the resampler is removed.
+/// The audio is passed in blocks of any size, which does not change the result. The output is
+/// interleaved, as encoders take it. Its first frame is the first one that is not before the start
+/// of the range, and the delay of the resampler is removed.
 ///
 /// A number of frames in the whole input or output is a [`Frame`], which has 64 bits everywhere.
 ///
-/// The resampler is [`rubato::Fft`] in blocks of at least 4096 frames, with its `BlackmanHarris2`
-/// window. This allocates memory, so it is not for an audio callback.
-///
 /// # Examples
+///
+/// Removing two frames of latency and keeping the frames 1 to 3 of the rest:
 ///
 /// ```
 /// use tutti_buffers::{ChannelMap, Planes, SignalSpec};
@@ -53,6 +55,11 @@ const MAX_ABSOLUTE_VALUE: f64 = 1e18;
 /// assert_eq!(output, [0.2, 0.3, 0.4]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+///
+/// # Resampling
+///
+/// The resampler is [`rubato::Fft`] in blocks of at least 4096 frames, with its `BlackmanHarris2`
+/// window. It allocates memory, so a processor is not for an audio callback.
 #[must_use = "a processor does nothing until audio is passed to it"]
 pub struct Processor<F: RenderSample> {
     input: SignalSpec,
@@ -75,9 +82,28 @@ pub struct Processor<F: RenderSample> {
     converted: Vec<F>,
 }
 
-/// Audio cannot be converted.
+/// Why audio cannot be converted.
 ///
 /// If [`Processor::process`] returns an error, it has not used any of the block.
+///
+/// # Examples
+///
+/// A sample that is not a number is refused, and its position is reported:
+///
+/// ```
+/// use tutti_buffers::{ChannelMap, Planes, SignalSpec};
+/// use tutti_export::{ProcessError, ProcessorOptions};
+/// use tutti_units::{Frame, SampleRate};
+///
+/// let spec = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
+/// let mut processor = ProcessorOptions::new().processor::<f32>(spec)?;
+/// let error = processor.process(Planes::mono(&[0.0, f32::NAN])).unwrap_err();
+/// assert!(matches!(
+///     error,
+///     ProcessError::InvalidSample { frame, .. } if frame == Frame::new(1)
+/// ));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ProcessError {
@@ -89,8 +115,8 @@ pub enum ProcessError {
         /// The number of channels of the block.
         found: ChannelCount,
     },
-    /// A sample is not a number, or its absolute value is more than 10^18, which is 360 dB above full
-    /// scale. Unstable filters are a common cause.
+    /// A sample is not a number, or its absolute value is more than 10^18, which is 360 dB above
+    /// full scale. Unstable filters are a common cause.
     #[error("the sample of channel {} in frame {} is not a number or too large", channel.get(), frame.get())]
     InvalidSample {
         /// The position in the whole input, including the latency.
@@ -155,11 +181,33 @@ impl<F: RenderSample> Processor<F> {
         Frame::new(self.position)
     }
 
-    /// Returns the number of input frames, including the latency, after which more audio does not
-    /// change the output. Returns `None` if the range has no end.
+    /// Returns the number of input frames after which more audio does not change the output.
     ///
-    /// If the sample rate is converted, this is after the end of the range. The input can end between
-    /// the two. The output then has the same length, and is as if silence followed.
+    /// The number includes the latency. It is `None` if the range has no end.
+    ///
+    /// If the sample rate is converted, it is after the end of the range, because the resampler
+    /// looks ahead. The input can end between the two. The output then has the same length, and is
+    /// as if silence followed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tutti_buffers::{ChannelMap, SignalSpec};
+    /// use tutti_export::ProcessorOptions;
+    /// use tutti_units::{Frame, SampleRate, Samples};
+    ///
+    /// let spec = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
+    /// let mut options = ProcessorOptions::new();
+    /// options.latency(Samples::new(64)).range(..Frame::new(48_000));
+    /// let processor = options.processor::<f32>(spec)?;
+    /// // The latency and the second of the range.
+    /// assert_eq!(processor.needed_frames(), Some(Frame::new(48_064)));
+    ///
+    /// options.sample_rate(SampleRate::HZ_44100);
+    /// let resampling = options.processor::<f32>(spec)?;
+    /// assert!(resampling.needed_frames() > Some(Frame::new(48_064)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn needed_frames(&self) -> Option<Frame> {
         let end = self.end?;
@@ -172,11 +220,28 @@ impl<F: RenderSample> Processor<F> {
         Some(Frame::new(self.latency.saturating_add(frames)))
     }
 
-    /// Returns the number of output frames for `input_frames` frames of input in total, including the
-    /// latency.
+    /// Returns the number of output frames for `input_frames` frames of input in total, including
+    /// the latency.
     ///
     /// If this is before the end of the range, these are the frames up to there, but
     /// [`finish`](Self::finish) returns an error.
+    ///
+    /// # Examples
+    ///
+    /// One second at 48 kHz is 44,100 frames at 44.1 kHz:
+    ///
+    /// ```
+    /// use tutti_buffers::{ChannelMap, SignalSpec};
+    /// use tutti_export::ProcessorOptions;
+    /// use tutti_units::{Frame, SampleRate};
+    ///
+    /// let spec = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
+    /// let processor = ProcessorOptions::new()
+    ///     .sample_rate(SampleRate::HZ_44100)
+    ///     .processor::<f32>(spec)?;
+    /// assert_eq!(processor.output_frames(Frame::new(48_000)), Frame::new(44_100));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn output_frames(&self, input_frames: Frame) -> Frame {
         let audio_len = input_frames.get().saturating_sub(self.latency);
@@ -218,7 +283,12 @@ impl<F: RenderSample> Processor<F> {
     /// # Errors
     ///
     /// Returns [`ProcessError::ChannelCountMismatch`] if `block` does not have the channels of the
-    /// input, or [`ProcessError::InvalidSample`] if one of its samples is not a number or too large.
+    /// input, or [`ProcessError::InvalidSample`] if one of its samples is not a number or too
+    /// large.
+    ///
+    /// # Examples
+    ///
+    /// See [`Processor`] for an example.
     #[expect(
         clippy::missing_panics_doc,
         reason = "the sizes of the blocks are correct"
@@ -278,8 +348,12 @@ impl<F: RenderSample> Processor<F> {
     ///
     /// # Errors
     ///
-    /// Returns [`ProcessError::TooFewFrames`] if the input ended in the latency or before the end of
-    /// the range.
+    /// Returns [`ProcessError::TooFewFrames`] if the input ended in the latency or before the end
+    /// of the range.
+    ///
+    /// # Examples
+    ///
+    /// See [`Processor`] for an example.
     #[expect(clippy::missing_panics_doc, reason = "the output has whole frames")]
     pub fn finish(mut self) -> Result<InterleavedBuf<F>, ProcessError> {
         let expected = self

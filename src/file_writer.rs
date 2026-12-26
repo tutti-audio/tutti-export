@@ -238,8 +238,8 @@ file_writer! {
 impl<W: Write + Seek> FileWriter<W> {
     /// Creates a writer for a file with `len` frames, or `None` if the length is not known.
     ///
-    /// Everything is checked before the header is written, except for the length of the lossy formats,
-    /// whose limits are years of audio.
+    /// Everything is checked before the header is written, except for the length of the lossy
+    /// formats, whose limits are years of audio.
     pub(crate) fn create(
         mut writer: W,
         format: &Format,
@@ -303,7 +303,8 @@ impl<W: Write + Seek> FileWriter<W> {
     }
 }
 
-/// Creates a WAV writer. A file that is known to fit in 4 GiB does not reserve space for 64-bit sizes.
+/// Creates a WAV writer. A file that is known to fit in 4 GiB does not reserve space for 64-bit
+/// sizes.
 fn wav<W: Write + Seek, S: tutti_wav::WavSample>(
     writer: W,
     spec: SignalSpec,

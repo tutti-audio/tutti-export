@@ -109,8 +109,8 @@ impl<F: RenderSample> Resampler<F> {
         })
     }
 
-    /// Returns the number of input frames after which the first `output_frames` frames of the output
-    /// are complete. [`u64::MAX`] stands for all larger numbers.
+    /// Returns the number of input frames after which the first `output_frames` frames of the
+    /// output are complete. [`u64::MAX`] stands for all larger numbers.
     pub(crate) fn needed_frames(&self, output_frames: u64) -> u64 {
         if output_frames == u64::MAX {
             return u64::MAX;

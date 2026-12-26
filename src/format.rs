@@ -6,23 +6,56 @@ use tutti_mp3::BitRate;
 use tutti_vorbis::Quality;
 
 /// A file format and its settings.
+///
+/// [`ExportOptions::new`](crate::ExportOptions::new) also takes the options of one format directly,
+/// so this type is only needed to choose or keep a format at run time.
+///
+/// *Lossless* formats keep every sample. *Lossy* ones are much smaller, and keep a sound that is
+/// close to the original.
+///
+/// # Examples
+///
+/// The same audio as a lossless and as a lossy file:
+///
+/// ```
+/// use std::io::Cursor;
+///
+/// use tutti_buffers::AudioBuf;
+/// use tutti_export::{ExportOptions, FlacOptions, FlacSampleFormat, Format, VorbisOptions};
+/// use tutti_units::SampleRate;
+///
+/// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 480]);
+/// let formats = [
+///     (Format::Flac(FlacOptions::new(FlacSampleFormat::I16)), b"fLaC"),
+///     (Format::Vorbis(VorbisOptions::new()), b"OggS"),
+/// ];
+/// for (format, start) in formats {
+///     let options = ExportOptions::new(format);
+///     let (file, _) = options.export(Cursor::new(Vec::new()), &audio)?;
+///     assert!(file.into_inner().starts_with(start));
+/// }
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Format {
-    /// WAV, or RF64 for larger files.
+    /// WAV, lossless. A file of more than 4 GiB is RF64, the 64-bit form of WAV.
     Wav(WavOptions),
-    /// AIFF, or AIFF-C for floats.
+    /// AIFF, lossless, or AIFF-C for floats.
     Aiff(AiffOptions),
-    /// FLAC.
+    /// FLAC, lossless and compressed.
     Flac(FlacOptions),
-    /// Ogg Vorbis, which does not store the exact samples.
+    /// Ogg Vorbis, lossy.
     Vorbis(VorbisOptions),
-    /// MP3, which does not store the exact samples.
+    /// MP3, lossy.
     Mp3(Mp3Options),
 }
 
-/// A sample format of a WAV file.
+/// How a WAV file stores each sample.
+///
+/// More bits mean less rounding and a larger file. 16 bits are those of a CD, 24 bits are usual for
+/// further work, and *floats* can also store levels above full scale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -41,7 +74,7 @@ pub enum WavSampleFormat {
     F64,
 }
 
-/// A sample format of an AIFF file.
+/// How an AIFF file stores each sample. See [`WavSampleFormat`] for how to choose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -60,7 +93,7 @@ pub enum AiffSampleFormat {
     F64,
 }
 
-/// A sample format of a FLAC file, which cannot store floats.
+/// How a FLAC file stores each sample. FLAC cannot store floats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -75,11 +108,12 @@ pub enum FlacSampleFormat {
     I32,
 }
 
-/// The settings of a WAV file.
+/// The settings of a WAV file: its samples and its metadata.
 ///
 /// # Examples
 ///
-/// The positions of markers are those in the audio to export:
+/// A title and a marker, which is a named position such as the start of a verse. The positions of
+/// markers are those in the audio to export:
 ///
 /// ```
 /// use std::io::Cursor;
@@ -95,10 +129,12 @@ pub enum FlacSampleFormat {
 ///     .markers([Marker::new(Frame::new(7200), "Verse")]);
 /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 9600]);
 /// let mut options = ExportOptions::new(format);
+/// // The file starts at frame 2400 of the audio and has twice the sample rate.
 /// options.range(Frame::new(2400)..).sample_rate(SampleRate::HZ_96000);
 /// let (file, _) = options.export(Cursor::new(Vec::new()), &audio)?;
 ///
 /// let markers = Markers::parse(&file.into_inner())?.expect("the file has markers");
+/// // (7200 - 2400) * 2
 /// assert_eq!(markers.markers, [Marker::new(Frame::new(9600), "Verse")]);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -145,7 +181,34 @@ pub struct WavOptions {
     pub(crate) info: Vec<tutti_wav::InfoText>,
 }
 
-/// The settings of an AIFF file.
+/// The settings of an AIFF file: its samples and its metadata.
+///
+/// # Examples
+///
+/// A name and a marker:
+///
+/// ```
+/// use std::io::Cursor;
+///
+/// use tutti_buffers::AudioBuf;
+/// use tutti_export::tutti_aiff::{Marker, TextChunks};
+/// use tutti_export::{AiffOptions, AiffSampleFormat, ExportOptions};
+/// use tutti_units::{Frame, SampleRate};
+///
+/// let mut texts = TextChunks::default();
+/// texts.name = Some(b"Morning".to_vec());
+/// let format = AiffOptions::new(AiffSampleFormat::I24)
+///     .text_chunks(texts)
+///     // The audio ends at frame 100, so this marker is not in the file.
+///     .markers([Marker::new(Frame::new(500), "Verse")]);
+///
+/// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 100]);
+/// let options = ExportOptions::new(format);
+/// let (file, report) = options.export(Cursor::new(Vec::new()), &audio)?;
+/// assert!(file.into_inner().starts_with(b"FORM"));
+/// assert_eq!(report.omitted_markers, 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct AiffOptions {
@@ -179,7 +242,30 @@ pub struct AiffOptions {
     pub(crate) text_chunks: tutti_aiff::TextChunks,
 }
 
-/// The settings of a FLAC file.
+/// The settings of a FLAC file: its samples, how hard it is compressed, and its metadata.
+///
+/// # Examples
+///
+/// A title, and the strongest compression:
+///
+/// ```
+/// use std::io::Cursor;
+///
+/// use tutti_buffers::AudioBuf;
+/// use tutti_export::tutti_flac::CommentField;
+/// use tutti_export::{CompressionLevel, ExportOptions, FlacOptions, FlacSampleFormat};
+/// use tutti_units::SampleRate;
+///
+/// let format = FlacOptions::new(FlacSampleFormat::I24)
+///     .compression_level(CompressionLevel::Best)
+///     .comment_fields([CommentField::new("TITLE", "Morning")]);
+///
+/// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 480]);
+/// let options = ExportOptions::new(format);
+/// let (file, _) = options.export(Cursor::new(Vec::new()), &audio)?;
+/// assert!(file.into_inner().starts_with(b"fLaC"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct FlacOptions {
@@ -205,17 +291,40 @@ pub struct FlacOptions {
     pub(crate) pictures: Vec<tutti_flac::Picture>,
 }
 
-/// The settings of an Ogg Vorbis file.
+/// The settings of an Ogg Vorbis file: its quality and its texts.
 ///
 /// The samples are encoded as floats without dither. They can be from -1024 to 1024.
 ///
-/// Nothing is written until the encoder has 10 to 40 seconds of common music, or more of quiet audio.
-/// So an error of the writer, such as a full disk, can appear late.
+/// Nothing is written until the encoder has 10 to 40 seconds of common music, or more of quiet
+/// audio. So an error of the writer, such as a full disk, can appear late.
+///
+/// # Examples
+///
+/// A high quality and a title:
+///
+/// ```
+/// use std::io::Cursor;
+///
+/// use tutti_buffers::AudioBuf;
+/// use tutti_export::tutti_vorbis::CommentField;
+/// use tutti_export::{ExportOptions, Quality, VorbisOptions};
+/// use tutti_units::SampleRate;
+///
+/// let format = VorbisOptions::new()
+///     .quality(Quality::MAX)
+///     .comment_fields([CommentField::new("TITLE", "Morning")]);
+///
+/// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 480]);
+/// let options = ExportOptions::new(format);
+/// let (file, _) = options.export(Cursor::new(Vec::new()), &audio)?;
+/// assert!(file.into_inner().starts_with(b"OggS"));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 ///
 /// # Channels
 ///
-/// A file with 1 to 8 channels has the speakers that the specification defines for their number. One
-/// with 9 to 255 channels has a map that is [`Discrete`](tutti_buffers::ChannelMap::Discrete).
+/// A file with 1 to 8 channels has the speakers that the specification defines for their number.
+/// One with 9 to 255 channels has a map that is [`Discrete`](tutti_buffers::ChannelMap::Discrete).
 /// [`ExportOptions::channels`](crate::ExportOptions::channels) converts other audio, such as a few
 /// channels without speakers.
 ///
@@ -238,7 +347,7 @@ pub struct VorbisOptions {
     pub(crate) comment_fields: Vec<tutti_vorbis::CommentField>,
 }
 
-/// The settings of an MP3 file.
+/// The settings of an MP3 file: its bit rate and its tag.
 ///
 /// The samples are encoded as floats without dither. They can be from -1024 to 1024.
 ///
@@ -246,13 +355,9 @@ pub struct VorbisOptions {
 /// 48 kHz. [`ExportOptions::channels`](crate::ExportOptions::channels) and
 /// [`ExportOptions::sample_rate`](crate::ExportOptions::sample_rate) convert other audio.
 ///
-/// # Padding
-///
-/// MP3 needs some padding at the start and the end. The file states its size, so that decoders can
-/// remove it, as [`tutti_mp3`] does. FFmpeg and programs that use it only do this for encoders whose name
-/// they know. There the audio starts 1105 frames late, and has more silence at the end.
-///
 /// # Examples
+///
+/// A constant bit rate of 192 kbit/s, and a title in the ID3 tag:
 ///
 /// ```
 /// use std::io::Cursor;
@@ -267,11 +372,19 @@ pub struct VorbisOptions {
 ///     .id3v2_frames([Id3v2Frame::text(*b"TIT2", "Morning")]);
 /// let audio = AudioBuf::from_mono(SampleRate::HZ_96000, &[0.5f32; 9600]);
 /// let mut options = ExportOptions::new(format);
-/// options.sample_rate(SampleRate::HZ_48000);
+/// options.sample_rate(SampleRate::HZ_48000); // MP3 cannot store 96 kHz
 /// let (file, _) = options.export(Cursor::new(Vec::new()), &audio)?;
 /// # assert_eq!(tutti_export::tutti_mp3::decode(&file.into_inner())?.frames().get(), 4800);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
+///
+/// # Padding
+///
+/// MP3 needs some padding (extra silence) at the start and the end. The file states its size, so
+/// that decoders can remove it, as [`tutti_mp3`] does.
+///
+/// FFmpeg and programs that use it only do this for encoders whose name they know. There the audio
+/// starts 1105 frames late, which is about 25 ms at 44.1 kHz, and has more silence at the end.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(default))]
@@ -290,6 +403,8 @@ pub struct Mp3Options {
 
 impl WavOptions {
     /// Creates the settings of a file with the given samples.
+    ///
+    /// See [`WavOptions`] for an example.
     #[must_use]
     pub fn new(sample_format: WavSampleFormat) -> Self {
         Self {
@@ -302,50 +417,101 @@ impl WavOptions {
         }
     }
 
-    /// Sets whether a file of more than 4 GiB becomes an RF64 file, which some programs cannot read.
-    /// Otherwise such a file is an error. The default is `true`.
+    /// Sets whether a file of more than 4 GiB becomes an RF64 file. The default is `true`.
+    ///
+    /// RF64 is the 64-bit form of WAV, which some programs cannot read. With `false`, such a file
+    /// is an error instead.
+    ///
+    /// # Examples
+    ///
+    /// The setting only matters for large files. A small one is a normal WAV file either way:
+    ///
+    /// ```
+    /// use std::io::Cursor;
+    ///
+    /// use tutti_buffers::AudioBuf;
+    /// use tutti_export::{ExportOptions, WavOptions, WavSampleFormat};
+    /// use tutti_units::SampleRate;
+    ///
+    /// let format = WavOptions::new(WavSampleFormat::I16).allow_rf64(false);
+    /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 100]);
+    /// let (file, _) = ExportOptions::new(format).export(Cursor::new(Vec::new()), &audio)?;
+    /// assert!(file.into_inner().starts_with(b"RIFF"));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     #[must_use]
     pub fn allow_rf64(mut self, allows_rf64: bool) -> Self {
         self.allows_rf64 = allows_rf64;
         self
     }
 
-    /// Sets the markers, instead of any previous ones.
+    /// Sets the markers, instead of any previous ones. A marker names a position or a region.
     ///
     /// The positions are frames of the audio to export, without its latency, as those of
-    /// [`ExportOptions::range`](crate::ExportOptions::range). They become the positions in the file.
-    /// They are rounded up to whole frames.
+    /// [`ExportOptions::range`](crate::ExportOptions::range). They become the positions in the
+    /// file, and are rounded up to whole frames.
     ///
     /// Markers outside the file are left out, but one at its end is not. A region is limited to its
     /// part in the file, and is left out if it has none.
-    /// [`Report::omitted_markers`](crate::Report::omitted_markers) is the number of those that are left
-    /// out.
+    /// [`Report::omitted_markers`](crate::Report::omitted_markers) is the number of those that are
+    /// left out.
+    ///
+    /// # Examples
+    ///
+    /// See [`WavOptions`] for an example.
     #[must_use]
     pub fn markers(mut self, markers: impl Into<Vec<tutti_wav::Marker>>) -> Self {
         self.markers = markers.into();
         self
     }
 
-    /// Sets the instrument, which has the pitch and the loops for a sampler.
+    /// Sets the instrument: the pitch and the loops that a sampler needs to play the file as notes.
     ///
     /// The positions of its loops are frames of the audio to export, as those of the
-    /// [`markers`](Self::markers). A loop that is not completely in the file is left out, and counts in
-    /// [`Report::omitted_loops`](crate::Report::omitted_loops).
+    /// [`markers`](Self::markers). A loop that is not completely in the file is left out, and
+    /// counts in [`Report::omitted_loops`](crate::Report::omitted_loops).
     ///
-    /// If the sample rate changes, the ends of the loops are rounded up to whole frames, which can be
-    /// audible in short loops. Their [`fraction`](tutti_wav::Loop::fraction) becomes 0.
+    /// If the sample rate changes, the ends of the loops are rounded up to whole frames, which can
+    /// be audible in short loops. Their [`fraction`](tutti_wav::Loop::fraction) becomes 0.
+    ///
+    /// # Examples
+    ///
+    /// The file is middle C (note 60):
+    ///
+    /// ```
+    /// use tutti_export::tutti_wav::Instrument;
+    /// use tutti_export::{WavOptions, WavSampleFormat};
+    ///
+    /// let instrument = Instrument::new(60);
+    /// let format = WavOptions::new(WavSampleFormat::I24).instrument(instrument);
+    /// ```
     #[must_use]
     pub fn instrument(mut self, instrument: tutti_wav::Instrument) -> Self {
         self.instrument = Some(instrument);
         self
     }
 
-    /// Sets the broadcast extension, which has the origin of the recording and its position on a
+    /// Sets the broadcast extension, which has the origin of a recording and its position on a
     /// timeline.
     ///
     /// Its [`time_reference`](tutti_wav::BroadcastExtension::time_reference) is the position of the
     /// first frame of the audio to export after the latency, at the sample rate of that audio. The
     /// file has the position of its own first frame, at its own rate.
+    ///
+    /// # Examples
+    ///
+    /// A recording that starts one second into the timeline:
+    ///
+    /// ```
+    /// use tutti_export::tutti_wav::BroadcastExtension;
+    /// use tutti_export::{WavOptions, WavSampleFormat};
+    /// use tutti_units::Frame;
+    ///
+    /// let mut extension = BroadcastExtension::default();
+    /// extension.originator = b"My Studio".to_vec();
+    /// extension.time_reference = Frame::new(48_000);
+    /// let format = WavOptions::new(WavSampleFormat::I24).broadcast_extension(extension);
+    /// ```
     #[must_use]
     pub fn broadcast_extension(mut self, extension: tutti_wav::BroadcastExtension) -> Self {
         self.broadcast_extension = Some(Box::new(extension));
@@ -353,6 +519,8 @@ impl WavOptions {
     }
 
     /// Sets the texts that describe the file, such as its title, instead of any previous ones.
+    ///
+    /// See [`WavOptions`] for an example.
     #[must_use]
     pub fn info(mut self, texts: impl Into<Vec<tutti_wav::InfoText>>) -> Self {
         self.info = texts.into();
@@ -362,6 +530,8 @@ impl WavOptions {
 
 impl AiffOptions {
     /// Creates the settings of a file with the given samples.
+    ///
+    /// See [`AiffOptions`] for an example.
     #[must_use]
     pub fn new(sample_format: AiffSampleFormat) -> Self {
         Self {
@@ -372,29 +542,45 @@ impl AiffOptions {
         }
     }
 
-    /// Sets the markers, instead of any previous ones.
+    /// Sets the markers, instead of any previous ones. A marker names a position.
     ///
     /// The positions are frames of the audio to export, without its latency, as those of
-    /// [`ExportOptions::range`](crate::ExportOptions::range). They become the positions in the file.
-    /// They are rounded up to whole frames.
+    /// [`ExportOptions::range`](crate::ExportOptions::range). They become the positions in the
+    /// file, and are rounded up to whole frames.
     ///
     /// Markers outside the file are left out, but one at its end is not.
-    /// [`Report::omitted_markers`](crate::Report::omitted_markers) is the number of those that are left
-    /// out.
+    /// [`Report::omitted_markers`](crate::Report::omitted_markers) is the number of those that are
+    /// left out.
+    ///
+    /// # Examples
+    ///
+    /// See [`AiffOptions`] for an example.
     #[must_use]
     pub fn markers(mut self, markers: impl Into<Vec<tutti_aiff::Marker>>) -> Self {
         self.markers = markers.into();
         self
     }
 
-    /// Sets the instrument, which has the pitch and the loops for a sampler.
+    /// Sets the instrument: the pitch and the loops that a sampler needs to play the file as notes.
     ///
     /// The positions of its loops are frames of the audio to export, as those of the
-    /// [`markers`](Self::markers). A loop that is not completely in the file is left out, and counts in
-    /// [`Report::omitted_loops`](crate::Report::omitted_loops).
+    /// [`markers`](Self::markers). A loop that is not completely in the file is left out, and
+    /// counts in [`Report::omitted_loops`](crate::Report::omitted_loops).
     ///
-    /// If the sample rate changes, the ends of the loops are rounded up to whole frames, which can be
-    /// audible in short loops.
+    /// If the sample rate changes, the ends of the loops are rounded up to whole frames, which can
+    /// be audible in short loops.
+    ///
+    /// # Examples
+    ///
+    /// The file is middle C (note 60):
+    ///
+    /// ```
+    /// use tutti_export::tutti_aiff::Instrument;
+    /// use tutti_export::{AiffOptions, AiffSampleFormat};
+    ///
+    /// let instrument = Instrument::new(60);
+    /// let format = AiffOptions::new(AiffSampleFormat::I24).instrument(instrument);
+    /// ```
     #[must_use]
     pub fn instrument(mut self, instrument: tutti_aiff::Instrument) -> Self {
         self.instrument = Some(instrument);
@@ -402,6 +588,8 @@ impl AiffOptions {
     }
 
     /// Sets the texts that describe the file, such as its name, instead of any previous ones.
+    ///
+    /// See [`AiffOptions`] for an example.
     #[must_use]
     pub fn text_chunks(mut self, texts: tutti_aiff::TextChunks) -> Self {
         self.text_chunks = texts;
@@ -411,6 +599,8 @@ impl AiffOptions {
 
 impl FlacOptions {
     /// Creates the settings of a file with the given samples.
+    ///
+    /// See [`FlacOptions`] for an example.
     #[must_use]
     pub fn new(sample_format: FlacSampleFormat) -> Self {
         Self {
@@ -421,7 +611,9 @@ impl FlacOptions {
         }
     }
 
-    /// Sets how much time is spent to make the file smaller.
+    /// Sets how much time is spent to make the file smaller. The sound is the same at every level.
+    ///
+    /// See [`FlacOptions`] for an example.
     #[must_use]
     pub fn compression_level(mut self, level: CompressionLevel) -> Self {
         self.compression_level = level;
@@ -429,6 +621,8 @@ impl FlacOptions {
     }
 
     /// Sets the texts that describe the file, such as its title, instead of any previous ones.
+    ///
+    /// See [`FlacOptions`] for an example.
     #[must_use]
     pub fn comment_fields(mut self, fields: impl Into<Vec<tutti_flac::CommentField>>) -> Self {
         self.comment_fields = fields.into();
@@ -436,6 +630,20 @@ impl FlacOptions {
     }
 
     /// Sets the pictures, such as the front cover, instead of any previous ones.
+    ///
+    /// # Examples
+    ///
+    /// A front cover from the bytes of a PNG file:
+    ///
+    /// ```no_run
+    /// use tutti_export::tutti_flac::{Picture, PictureKind};
+    /// use tutti_export::{FlacOptions, FlacSampleFormat};
+    ///
+    /// fn with_cover(png: Vec<u8>) -> FlacOptions {
+    ///     let cover = Picture::new(PictureKind::FrontCover, "image/png", png);
+    ///     FlacOptions::new(FlacSampleFormat::I24).pictures([cover])
+    /// }
+    /// ```
     #[must_use]
     pub fn pictures(mut self, pictures: impl Into<Vec<tutti_flac::Picture>>) -> Self {
         self.pictures = pictures.into();
@@ -445,12 +653,16 @@ impl FlacOptions {
 
 impl VorbisOptions {
     /// Creates the settings of a file with the default quality.
+    ///
+    /// See [`VorbisOptions`] for an example.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Sets how similar the file is to the audio. A higher quality makes the file larger.
+    /// Sets how close the file sounds to the audio. A higher quality makes the file larger.
+    ///
+    /// See [`VorbisOptions`] for an example.
     #[must_use]
     pub fn quality(mut self, quality: Quality) -> Self {
         self.quality = quality;
@@ -459,6 +671,8 @@ impl VorbisOptions {
 
     /// Sets the texts that describe the file, such as its title, and its pictures, instead of any
     /// previous ones.
+    ///
+    /// See [`VorbisOptions`] for an example.
     #[must_use]
     pub fn comment_fields(mut self, fields: impl Into<Vec<tutti_vorbis::CommentField>>) -> Self {
         self.comment_fields = fields.into();
@@ -468,15 +682,21 @@ impl VorbisOptions {
 
 impl Mp3Options {
     /// Creates the settings of a file with the default bit rate.
+    ///
+    /// See [`Mp3Options`] for an example.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Sets the bit rate. The default is 256000, or 160000 for sample rates below 32 kHz.
+    /// Sets the bit rate: how many bits a second of sound takes in the file.
+    ///
+    /// The default is 256000, or 160000 for sample rates below 32 kHz.
     ///
     /// The quality of a variable bit rate is a [`tutti_mp3::Quality`], and not the
-    /// [`Quality`](crate::Quality) of Ogg Vorbis files.
+    /// [`Quality`] of Ogg Vorbis files.
+    ///
+    /// See [`Mp3Options`] for an example.
     #[must_use]
     pub fn bit_rate(mut self, bit_rate: BitRate) -> Self {
         self.bit_rate = Some(bit_rate);
@@ -487,6 +707,8 @@ impl Mp3Options {
     /// ones.
     ///
     /// Any times in them are not converted to the range of the file.
+    ///
+    /// See [`Mp3Options`] for an example.
     #[must_use]
     pub fn id3v2_frames(mut self, frames: impl Into<Vec<tutti_mp3::Id3v2Frame>>) -> Self {
         self.id3v2_frames = frames.into();
@@ -546,7 +768,8 @@ const MASK_ORDER: [Speaker; 18] = [
     Speaker::TopBackRight,
 ];
 
-/// The order of the speakers in Ogg Vorbis files. Each layout of the specification has some of them.
+/// The order of the speakers in Ogg Vorbis files. Each layout of the specification has some of
+/// them.
 const VORBIS_ORDER: [Speaker; 9] = [
     Speaker::FrontLeft,
     Speaker::FrontCenter,
@@ -560,8 +783,8 @@ const VORBIS_ORDER: [Speaker; 9] = [
 ];
 
 impl Format {
-    /// Returns `channels` in the order in which a file stores them, and for each channel of the file
-    /// its index in `channels`.
+    /// Returns `channels` in the order in which a file stores them, and for each channel of the
+    /// file its index in `channels`.
     pub(crate) fn file_order(&self, channels: ChannelMap) -> (ChannelMap, Vec<usize>) {
         let mut order: Vec<usize> = (0..channels.channels().count()).collect();
         let file_order: &[Speaker] = match self {

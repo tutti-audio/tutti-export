@@ -10,8 +10,8 @@ const RELEASE: Seconds = Seconds::new(0.1);
 /// The largest absolute value of the maximum in decibels.
 const MAX_LEVEL: f64 = 200.0;
 
-/// The highest sample rate. The limiter needs memory in proportion to the rate, and `SampleRate` can be
-/// much higher than those of audio.
+/// The highest sample rate. The limiter needs memory in proportion to the rate, and `SampleRate`
+/// can be much higher than those of audio.
 const MAX_RATE: f64 = 2_000_000.0;
 
 /// Lowers the gain around peaks. The delay of the limiter is removed.

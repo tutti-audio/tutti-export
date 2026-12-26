@@ -10,40 +10,41 @@ use crate::{ProcessError, RenderSample};
 /// The number of frames after which the filter of the true peak has returned all of its input.
 const PEAK_FILTER_DELAY: usize = 11;
 
-/// Measures the loudness and the peak of audio in blocks.
+/// Measures the loudness and the peak of audio that arrives in blocks.
 ///
-/// [`Levels::of`] measures a buffer.
+/// *Loudness* is how loud the whole piece sounds, in LUFS (decibels relative to full scale,
+/// weighted for hearing). The *true peak* is the highest level, also between two samples, in dB
+/// relative to full scale. Both follow ITU-R BS.1770-5, and the loudness is the integrated one.
 ///
-/// The loudness is the integrated one of ITU-R BS.1770-5, in LUFS, and the peak is the true peak, in
-/// dB relative to full scale. The audio is passed in blocks of any size, which does not change the
-/// result.
+/// [`Levels::of`] measures a buffer in one call. Use this type for audio that is too long for one
+/// buffer. The blocks can have any size, which does not change the result.
 ///
-/// Measure the audio with the channels and sample rate of the file, because their conversion changes
-/// both numbers. [`ProcessorOptions`](crate::ProcessorOptions) converts audio without a file.
+/// Measure the audio with the channels and sample rate of the file, because their conversion
+/// changes both numbers. [`ProcessorOptions`](crate::ProcessorOptions) converts audio without a
+/// file.
 ///
 /// # Examples
 ///
-/// Export at -16 LUFS, with peaks of at most -1 dB:
+/// One second of a tone at half of full scale, in blocks:
 ///
 /// ```
-/// use std::io::Cursor;
+/// use tutti_buffers::{ChannelMap, Planes, SignalSpec};
+/// use tutti_export::Measurement;
+/// use tutti_units::SampleRate;
 ///
-/// use tutti_buffers::AudioBuf;
-/// use tutti_export::{ExportOptions, Levels, Normalization, WavOptions, WavSampleFormat};
-/// use tutti_units::{Db, SampleRate};
-///
-/// let samples: Vec<f32> = (0..48_000).map(|index| (index as f32 * 0.1).sin() * 0.01).collect();
-/// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &samples);
-///
-/// let levels = Levels::of(&audio)?;
-/// let normalization = Normalization::new(Db::new(-1.0)).loudness(Db::new(-16.0));
-/// let adjustment = normalization.adjustment(&levels)?;
-/// assert!(!adjustment.is_limited_by_peak);
-///
-/// let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
-/// options.gain(adjustment.gain);
-/// let (file, report) = options.export(Cursor::new(Vec::new()), &audio)?;
-/// assert_eq!(report.clipped_samples, 0);
+/// let spec = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
+/// let mut measurement = Measurement::<f32>::new(spec);
+/// let tone: Vec<f32> = (0..48_000)
+///     .map(|n| (std::f32::consts::TAU * 997.0 * n as f32 / 48_000.0).sin() * 0.5)
+///     .collect();
+/// for block in tone.chunks(512) {
+///     measurement.write(Planes::mono(block))?;
+/// }
+/// let levels = measurement.finish();
+/// // Half of full scale is -6 dB.
+/// assert!((levels.true_peak.get() + 6.02).abs() < 0.1);
+/// // A 997 Hz tone at full scale has -3.01 LUFS, so this one has 6 less.
+/// assert!((levels.integrated_loudness?.get() + 9.03).abs() < 0.1);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Clone, Debug)]
@@ -56,22 +57,41 @@ pub struct Measurement<F: RenderSample> {
     position: u64,
 }
 
-/// The loudness and peak of audio.
+/// The loudness and the peak of audio.
+///
+/// # Examples
+///
+/// A sound that is too short has a peak but no loudness:
+///
+/// ```
+/// use tutti_buffers::AudioBuf;
+/// use tutti_export::{Levels, LoudnessError};
+/// use tutti_units::SampleRate;
+///
+/// let click = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.0f32, 1.0, 0.0]);
+/// let levels = Levels::of(&click)?;
+/// assert!(levels.true_peak.get() > -0.1);
+/// assert_eq!(levels.integrated_loudness, Err(LoudnessError::TooShort));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Levels {
-    /// The integrated loudness of ITU-R BS.1770-5 in LUFS, or why it is not known.
+    /// The loudness of the whole audio in LUFS, as integrated loudness of ITU-R BS.1770-5, or why
+    /// it is not known.
     pub integrated_loudness: Result<Db, LoudnessError>,
-    /// The highest level between or at the samples of any channel, relative to full scale. It is
+    /// The highest level at or between the samples of any channel, relative to full scale. It is
     /// negative infinity for silence.
     ///
     /// It is measured with 4 times the sample rate, as in ITU-R BS.1770-5. The error is less than
-    /// 0.7 dB for a tone. Dense audio, such as clipped noise, can have peaks that are more than 1 dB
-    /// higher.
+    /// 0.7 dB for a tone. Dense audio, such as clipped noise, can have peaks that are more than 1
+    /// dB higher.
     pub true_peak: Db,
 }
 
-/// Audio has no loudness that can be measured.
+/// Why audio has no loudness that can be measured.
+///
+/// See [`Levels`] for an example.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum LoudnessError {
@@ -95,6 +115,10 @@ impl Levels {
     /// # Errors
     ///
     /// Returns [`ProcessError::InvalidSample`] if a sample is not a number or too large.
+    ///
+    /// # Examples
+    ///
+    /// See [`Levels`] for an example.
     pub fn of<F: RenderSample>(audio: &AudioBuf<F>) -> Result<Self, ProcessError> {
         let mut measurement = Measurement::new(audio.spec());
         measurement.write(audio.as_planes())?;
@@ -105,8 +129,10 @@ impl Levels {
 impl<F: RenderSample> Measurement<F> {
     /// Creates a measurement of audio with the channels and sample rate of `spec`.
     ///
-    /// The peak can be measured for all audio. If the loudness cannot, [`Levels::integrated_loudness`] is an
-    /// error.
+    /// The peak can be measured for all audio. If the loudness cannot,
+    /// [`Levels::integrated_loudness`] is an error.
+    ///
+    /// See [`Measurement`] for an example.
     pub fn new(spec: SignalSpec) -> Self {
         let loudness = channel_weights(&spec.channels)
             .map_err(|_| LoudnessError::UnknownSpeakers)
@@ -127,9 +153,13 @@ impl<F: RenderSample> Measurement<F> {
     ///
     /// # Errors
     ///
-    /// Returns [`ProcessError::ChannelCountMismatch`] if `block` has the wrong number of channels, or
-    /// [`ProcessError::InvalidSample`] if a sample is not a number or too large. The block is then
-    /// not measured.
+    /// Returns [`ProcessError::ChannelCountMismatch`] if `block` has the wrong number of channels,
+    /// or [`ProcessError::InvalidSample`] if a sample is not a number or too large. The block is
+    /// then not measured.
+    ///
+    /// # Examples
+    ///
+    /// See [`Measurement`] for an example.
     pub fn write(&mut self, block: Planes<'_, F>) -> Result<(), ProcessError> {
         let expected = self.spec.channels.channels();
         if block.channels() != expected {
@@ -157,14 +187,37 @@ impl<F: RenderSample> Measurement<F> {
     /// Measures the next block of interleaved audio, such as that of a
     /// [`Processor`](crate::Processor).
     ///
+    /// In *interleaved* audio the samples of one frame are next to each other: left, right, left,
+    /// right.
+    ///
     /// # Errors
     ///
     /// Returns the errors of [`write`](Self::write).
+    ///
+    /// # Examples
+    ///
+    /// Two frames of stereo audio:
+    ///
+    /// ```
+    /// use tutti_buffers::{ChannelCount, ChannelMap, Interleaved, SignalSpec};
+    /// use tutti_export::Measurement;
+    /// use tutti_units::SampleRate;
+    ///
+    /// let spec = SignalSpec::new(ChannelMap::STEREO, SampleRate::HZ_48000);
+    /// let mut measurement = Measurement::<f32>::new(spec);
+    /// // Left 0.0, right 1.0, left 0.0, right 0.0.
+    /// let block = [0.0, 1.0, 0.0, 0.0];
+    /// measurement.write_interleaved(Interleaved::new(&block, ChannelCount::STEREO)?)?;
+    /// assert!(measurement.finish().true_peak.get() > -0.1);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn write_interleaved(&mut self, block: Interleaved<'_, F>) -> Result<(), ProcessError> {
         self.write(PlanesBuf::from_interleaved(block).as_planes())
     }
 
     /// Returns the levels of all blocks.
+    ///
+    /// See [`Measurement`] for an example.
     #[must_use]
     #[expect(clippy::missing_panics_doc, reason = "the silence has all channels")]
     pub fn finish(mut self) -> Levels {

@@ -21,8 +21,8 @@ pub(crate) struct Output<W> {
     pub(crate) limiter: Option<PeakLimiter>,
     pub(crate) fade_in: Option<FadeIn>,
     pub(crate) fade_out: Option<FadeOut>,
-    /// The samples are quantized as `f64`, because `f32` is too coarse for the dither of more than 16
-    /// bits.
+    /// The samples are quantized as `f64`, because `f32` is too coarse for the dither of more than
+    /// 16 bits.
     pub(crate) quantizer: Quantizer<f64>,
     pub(crate) writer: FileWriter<W>,
     pub(crate) samples: Vec<f64>,

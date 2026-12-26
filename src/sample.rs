@@ -6,9 +6,9 @@ mod sealed {
     pub trait Sealed: rubato::Sample {}
 }
 
-/// A sample format of rendered audio.
+/// The number type of rendered audio: `f32` or `f64`.
 ///
-/// This trait is sealed, and implemented for `f32` and `f64`.
+/// A sample of 1.0 is full scale. This trait is sealed, and implemented for these two types only.
 pub trait RenderSample: Float + sealed::Sealed {}
 
 impl sealed::Sealed for f32 {}

@@ -12,11 +12,13 @@ use crate::{ProcessError, Processor, RenderSample};
 /// The number of frames of a buffer to convert at a time.
 const FRAMES_PER_BLOCK: usize = 1 << 16;
 
-/// Options for how a [`Processor`] converts audio.
+/// How a [`Processor`] converts audio: channels, sample rate, latency and range.
 ///
-/// Without any, the result is the same as the input.
+/// Without any settings, the result is the same as the input.
 ///
 /// # Examples
+///
+/// Converting a whole buffer to stereo at 44.1 kHz:
 ///
 /// ```
 /// use tutti_buffers::{AudioBuf, ChannelMap};
@@ -43,7 +45,9 @@ pub struct ProcessorOptions {
     end: Option<Frame>,
 }
 
-/// The input cannot be converted with the options.
+/// Why audio of some channels and sample rate cannot be converted with the options.
+///
+/// See [`ProcessorOptions::processor`] for an example.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum SpecError {
@@ -69,7 +73,7 @@ pub enum SpecError {
     },
 }
 
-/// An error of [`ProcessorOptions::convert`].
+/// Why [`ProcessorOptions::convert`] failed.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ConvertError {
@@ -90,27 +94,47 @@ impl ProcessorOptions {
 
     /// Sets the channels of the output. The default is those of the input.
     ///
-    /// The channels are converted by the rules of [`Fold`], so the same speakers in another order are
-    /// only moved. The result can be louder than the input, for example if surround channels become
-    /// stereo.
+    /// The channels are converted by the rules of [`Fold`], so the same speakers in another order
+    /// are only moved. The result can be louder than the input, for example if surround channels
+    /// become stereo.
     ///
     /// As in ITU-R BS.775, the low-frequency channel is left out if the output has none. So are the
-    /// ambisonic components that the output does not have.
+    /// ambisonic components (the channels of a sound field) that the output does not have.
+    ///
+    /// See [`ProcessorOptions`] for an example.
     pub fn channels(&mut self, channels: impl Into<ChannelMap>) -> &mut Self {
         self.channels = Some(channels.into());
         self
     }
 
-    /// Sets the sample rate of the output. The default is that of the input.
+    /// Sets the sample rate of the output, in frames per second. The default is that of the input.
+    ///
+    /// See [`ProcessorOptions`] for an example.
     pub fn sample_rate(&mut self, sample_rate: SampleRate) -> &mut Self {
         self.sample_rate = Some(sample_rate);
         self
     }
 
-    /// Sets the number of frames to remove from the start of the input, such as the latency of the
-    /// effects that rendered it.
+    /// Sets the number of frames to remove from the start of the input.
     ///
-    /// The frame after them is the first one of the audio, and positions are counted from it.
+    /// This is for the *latency* of the effects that rendered the audio: the frames by which their
+    /// output is late. The frame after them is the first one of the audio, and positions are
+    /// counted from it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tutti_buffers::AudioBuf;
+    /// use tutti_export::ProcessorOptions;
+    /// use tutti_units::{SampleRate, Samples};
+    ///
+    /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.0f32, 0.0, 0.5, 0.25]);
+    /// let converted = ProcessorOptions::new()
+    ///     .latency(Samples::new(2))
+    ///     .convert(&audio)?;
+    /// assert_eq!(converted.as_planes().plane(0), [0.5, 0.25]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn latency(&mut self, latency: Samples) -> &mut Self {
         self.latency = latency;
         self
@@ -118,10 +142,27 @@ impl ProcessorOptions {
 
     /// Sets the part of the audio that is returned. The default is everything.
     ///
-    /// The positions are frames of the input after the [`latency`](Self::latency). The output has the
-    /// frames whose time is in the range. If the audio is resampled, the audio around the range still
-    /// affects its ends, as it does without a range. So adjacent ranges join exactly, and
-    /// [`Processor::needed_frames`] says how much audio after the range is used.
+    /// The positions are frames of the input after the [`latency`](Self::latency). The output has
+    /// the frames whose time is in the range.
+    ///
+    /// If the audio is resampled, the audio around the range still affects its ends, as it does
+    /// without a range. So adjacent ranges join exactly, and [`Processor::needed_frames`] says how
+    /// much audio after the range is used.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use tutti_buffers::AudioBuf;
+    /// use tutti_export::ProcessorOptions;
+    /// use tutti_units::{Frame, SampleRate};
+    ///
+    /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.0f32, 0.25, 0.5, 0.75]);
+    /// let converted = ProcessorOptions::new()
+    ///     .range(Frame::new(1)..=Frame::new(2))
+    ///     .convert(&audio)?;
+    /// assert_eq!(converted.as_planes().plane(0), [0.25, 0.5]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn range(&mut self, range: impl RangeBounds<Frame>) -> &mut Self {
         let after = |frame: Frame| Frame::new(frame.get().saturating_add(1));
         self.start = match range.start_bound() {
@@ -142,6 +183,22 @@ impl ProcessorOptions {
     /// # Errors
     ///
     /// Returns [`SpecError`] if such audio cannot be converted with these options.
+    ///
+    /// # Examples
+    ///
+    /// A range that ends before it starts is refused:
+    ///
+    /// ```
+    /// use tutti_buffers::{ChannelMap, SignalSpec};
+    /// use tutti_export::{ProcessorOptions, SpecError};
+    /// use tutti_units::{Frame, SampleRate};
+    ///
+    /// let spec = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
+    /// let result = ProcessorOptions::new()
+    ///     .range(Frame::new(10)..Frame::new(5))
+    ///     .processor::<f32>(spec);
+    /// assert!(matches!(result, Err(SpecError::InvalidRange { .. })));
+    /// ```
     pub fn processor<F: RenderSample>(&self, input: SignalSpec) -> Result<Processor<F>, SpecError> {
         let output = SignalSpec::new(
             self.channels.unwrap_or(input.channels),
@@ -185,6 +242,10 @@ impl ProcessorOptions {
     /// # Errors
     ///
     /// Returns [`ConvertError`] if the buffer cannot be converted with these options.
+    ///
+    /// # Examples
+    ///
+    /// See [`ProcessorOptions`] for an example.
     #[expect(
         clippy::missing_panics_doc,
         reason = "the processor returns the right channels"

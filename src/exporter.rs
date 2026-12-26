@@ -13,14 +13,18 @@ use crate::{Format, ProcessError, Processor, RenderSample, SpecError};
 /// The number of frames to export at a time.
 const FRAMES_PER_BLOCK: usize = 1 << 14;
 
-/// Converts audio and writes it to a file.
+/// Writes a file from audio that arrives block by block.
 ///
-/// It is created by [`ExportOptions::create`](crate::ExportOptions::create). The audio is passed in
-/// blocks of any size, which does not change the file.
+/// Create one with [`ExportOptions::create`](crate::ExportOptions::create). The blocks can have any
+/// size, which does not change the file.
 ///
-/// The file is only complete after [`finish`](Self::finish). Dropping the exporter does not finish it.
+/// The file is only complete after [`finish`](Self::finish). Dropping the exporter does not finish
+/// it.
 ///
 /// # Examples
+///
+/// Ten blocks of a render become a FLAC file, which is smaller than a WAV file and keeps every
+/// sample:
 ///
 /// ```
 /// use std::io::Cursor;
@@ -55,6 +59,25 @@ pub struct Exporter<W, F: RenderSample> {
 }
 
 /// What an [`Exporter`] has written.
+///
+/// # Examples
+///
+/// Audio that is louder than the file can store is clipped, and the report counts it:
+///
+/// ```
+/// use std::io::Cursor;
+///
+/// use tutti_buffers::AudioBuf;
+/// use tutti_export::{ExportOptions, WavOptions, WavSampleFormat};
+/// use tutti_units::SampleRate;
+///
+/// // Twice full scale.
+/// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[2.0f32; 10]);
+/// let options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
+/// let (_, report) = options.export(Cursor::new(Vec::new()), &audio)?;
+/// assert_eq!(report.clipped_samples, 10);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Report {
@@ -67,11 +90,11 @@ pub struct Report {
     /// in audio that is not too loud. Floats have no such range.
     pub clipped_samples: u64,
     /// By how many decibels the limiter of
-    /// [`ExportOptions::max_true_peak`](crate::ExportOptions::max_true_peak) lowered the gain at most.
-    /// It is 0 dB if it did not change the audio, or if there is no limiter.
+    /// [`ExportOptions::max_true_peak`](crate::ExportOptions::max_true_peak) lowered the gain at
+    /// most. It is 0 dB if it did not change the audio, or if there is no limiter.
     pub max_gain_reduction: Db,
-    /// The number of markers that are not in the file, because they are outside the range or after the
-    /// end of the audio.
+    /// The number of markers that are not in the file, because they are outside the range or after
+    /// the end of the audio.
     pub omitted_markers: usize,
     /// The number of loops that are not in the file, because some of their frames are not, because
     /// they have no frames at the sample rate of the file, or because the format cannot store their
@@ -79,7 +102,28 @@ pub struct Report {
     pub omitted_loops: usize,
 }
 
-/// Audio cannot be exported.
+/// Why audio cannot be exported.
+///
+/// # Examples
+///
+/// A range that ends after the audio does is found when the export is finished:
+///
+/// ```
+/// use std::io::Cursor;
+///
+/// use tutti_buffers::AudioBuf;
+/// use tutti_export::{ExportError, ExportOptions, ProcessError, WavOptions, WavSampleFormat};
+/// use tutti_units::{Frame, SampleRate};
+///
+/// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 100]);
+/// let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
+/// options.range(..Frame::new(200));
+/// let error = options.export(Cursor::new(Vec::new()), &audio).unwrap_err();
+/// assert!(matches!(
+///     error,
+///     ExportError::Process(ProcessError::TooFewFrames { .. })
+/// ));
+/// ```
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum ExportError {
@@ -167,15 +211,40 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
 
     /// Converts `block` and writes it to the file.
     ///
-    /// Some frames can be kept until the next call. For very short blocks, a
-    /// [`BufWriter`](std::io::BufWriter) avoids many short writes.
+    /// A block is *planar*: all samples of the first channel, then all of the second. Some frames
+    /// can be kept until the next call. For very short blocks, a [`BufWriter`](std::io::BufWriter)
+    /// avoids many short writes.
     ///
     /// # Errors
     ///
     /// Returns [`ExportError::Process`] if `block` has the wrong channels or an invalid sample,
     /// [`ExportError::Io`] if the file cannot be written, or the error of the format if the file
-    /// becomes too long or cannot store a sample. After an error, all other calls return
-    /// [`ExportError::Incomplete`].
+    /// becomes too long or cannot store a sample.
+    ///
+    /// After an error, all other calls return [`ExportError::Incomplete`].
+    ///
+    /// # Examples
+    ///
+    /// A stereo block is refused by a mono export, and the file is then lost:
+    ///
+    /// ```
+    /// use std::io::Cursor;
+    ///
+    /// use tutti_buffers::{ChannelCount, ChannelMap, Planes, SignalSpec};
+    /// use tutti_export::{ExportError, ExportOptions, WavOptions, WavSampleFormat};
+    /// use tutti_units::SampleRate;
+    ///
+    /// let spec = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
+    /// let options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
+    /// let mut exporter = options.create::<_, f32>(Cursor::new(Vec::new()), spec)?;
+    ///
+    /// // Two channels of four frames.
+    /// let samples = [0.0f32; 8];
+    /// let stereo = Planes::new(&samples, ChannelCount::STEREO)?;
+    /// assert!(matches!(exporter.write(stereo), Err(ExportError::Process(_))));
+    /// assert!(matches!(exporter.finish(), Err(ExportError::Incomplete)));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
     pub fn write(&mut self, block: Planes<'_, F>) -> Result<(), ExportError> {
         if self.has_failed {
             return Err(ExportError::Incomplete);
@@ -197,7 +266,8 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
         Ok(())
     }
 
-    /// Writes the rest of the audio and completes the file. Returns the writer and what was written.
+    /// Writes the rest of the audio and completes the file. Returns the writer and what was
+    /// written.
     ///
     /// The writer is flushed. A file on disk is only safe from a power failure after
     /// [`File::sync_all`](std::fs::File::sync_all).
@@ -208,6 +278,10 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
     /// [`ExportError::Io`] if the file cannot be written, the error of the format if the file
     /// becomes too long or cannot store a sample, or [`ExportError::Incomplete`] if an earlier call
     /// returned an error.
+    ///
+    /// # Examples
+    ///
+    /// See [`Exporter`] for an example.
     pub fn finish(mut self) -> Result<(W, Report), ExportError> {
         if self.has_failed {
             return Err(ExportError::Incomplete);
@@ -252,8 +326,11 @@ impl<W, F: RenderSample> Exporter<W, F> {
         self.processor.position()
     }
 
-    /// Returns the number of input frames after which more audio does not change the file, as
-    /// [`Processor::needed_frames`] does.
+    /// Returns the number of input frames after which more audio does not change the file.
+    ///
+    /// Returns `None` if the range has no end. A program that renders only a part of a song renders
+    /// until it has passed this many frames to [`write`](Self::write). See
+    /// [`Processor::needed_frames`] for the details and an example.
     #[must_use]
     pub fn needed_frames(&self) -> Option<Frame> {
         self.processor.needed_frames()

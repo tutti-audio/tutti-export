@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 # The development toolchain pinned in `rust-toolchain.toml`; not a measured minimum.
 rust-version = "1.100"
-description = "Export of rendered audio to WAV, AIFF, FLAC, Ogg Vorbis and MP3 files"
+description = "Write rendered audio to WAV, AIFF, FLAC, Ogg Vorbis and MP3 files"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/tutti-audio/tutti-export"

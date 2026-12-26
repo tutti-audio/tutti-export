@@ -17,8 +17,8 @@ pub(crate) struct Positions {
     /// The first frame in the file, and the one after the last if it is known.
     pub(crate) start: u64,
     pub(crate) end: Option<u64>,
-    /// Whether the end was not known before the audio was written. An error would then be too late, so
-    /// positions that the file cannot store are left out.
+    /// Whether the end was not known before the audio was written. An error would then be too late,
+    /// so positions that the file cannot store are left out.
     pub(crate) is_open: bool,
 }
 
@@ -45,8 +45,8 @@ impl Positions {
         )
     }
 
-    /// Returns the part of a region that is in the file, or `None` if there is none. A region without
-    /// frames can also be at the end of the file.
+    /// Returns the part of a region that is in the file, or `None` if there is none. A region
+    /// without frames can also be at the end of the file.
     fn region(self, position: Frame, len: Samples, max: u64) -> Option<(Frame, Samples)> {
         let start = position.get();
         let end = start.saturating_add(len.get() as u64);
