@@ -39,9 +39,6 @@ able to fail.
 The sibling tutti-audio repositories are git dependencies, pinned by revision. `tutti-units` and
 `tutti-buffers` are the revisions that `tutti-dsp` pins, or their types do not unify.
 
-The README's `[dependencies]` block names the revisions of tutti-buffers and tutti-units. Move them
-together with the ones in `Cargo.toml`. That block is not checked by any test.
-
 ## Minimum Rust version
 
 Rust 1.100, the toolchain `rust-toolchain.toml` pins. Raising it is a minor release.

@@ -15,15 +15,12 @@ Vorbis or MP3. It does what the "export" or "bounce" command of a music program 
 
 ## Example
 
-The crate is not on crates.io yet, so depend on it from git. The other two crates supply the
-buffers and units. Keep their `rev` as written: it is the revision tutti-export is built with,
-and with another one the types do not match.
+The crate is not on crates.io yet, so depend on it from git. The buffers and units in the example
+are re-exported by tutti-export, so it is the only dependency you need for them.
 
 ```toml
 [dependencies]
 tutti-export = { git = "https://github.com/tutti-audio/tutti-export" }
-tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "c7a169b9d93cc75959d4bd389025eefb3ce7f18a" }
-tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "3c1b1b05e59207b4966eac702d26c956ed9b8d39" }
 ```
 
 This writes ten blocks of mono sound at 48 kHz as a stereo WAV file at 44.1 kHz:
@@ -31,9 +28,9 @@ This writes ten blocks of mono sound at 48 kHz as a stereo WAV file at 44.1 kHz:
 ```rust
 use std::io::Cursor;
 
-use tutti_buffers::{ChannelMap, Planes, SignalSpec};
+use tutti_export::tutti_buffers::{ChannelMap, Planes, SignalSpec};
+use tutti_export::tutti_units::{Frame, SampleRate, Samples};
 use tutti_export::{ExportOptions, WavOptions, WavSampleFormat};
-use tutti_units::{Frame, SampleRate, Samples};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // What is rendered: one channel at 48,000 frames a second.

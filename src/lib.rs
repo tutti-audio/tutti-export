@@ -16,9 +16,9 @@
 //! ```
 //! use std::io::Cursor;
 //!
-//! use tutti_buffers::AudioBuf;
+//! use tutti_export::tutti_buffers::AudioBuf;
+//! use tutti_export::tutti_units::{Frame, SampleRate};
 //! use tutti_export::{ExportOptions, WavOptions, WavSampleFormat};
-//! use tutti_units::{Frame, SampleRate};
 //!
 //! let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 480]);
 //! let options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
@@ -147,6 +147,9 @@
 //! The crate needs `std`. The types for samples, channels and buffers come from
 //! [`tutti_buffers`], and units such as sample rates and decibels from [`tutti_units`].
 //!
+//! The crates whose types this one takes and gives are re-exported at its root, so you need not add
+//! them to your `Cargo.toml` at a matching version.
+//!
 //! # Crate features
 //!
 //! * `serde` (off by default): saving and loading the settings of an export.
@@ -183,10 +186,25 @@ pub use processor::{ProcessError, Processor};
 pub use processor_options::{ConvertError, ProcessorOptions, SpecError};
 pub use sample::RenderSample;
 pub use tail::Tail;
+/// The channel maps, sample formats and blocks of audio an export takes, re-exported.
+#[doc(no_inline)]
+pub use tutti_buffers;
+/// The fade laws, re-exported for [`ExportOptions::fade_in`] and [`ExportOptions::fade_out`].
+#[doc(no_inline)]
+pub use tutti_dsp_interpolation;
 #[doc(no_inline)]
 pub use tutti_dsp_interpolation::FadeLaw;
+/// The dither shapes, re-exported for [`ExportOptions::dither`].
+#[doc(no_inline)]
+pub use tutti_dsp_quantization;
 #[doc(no_inline)]
 pub use tutti_dsp_quantization::DitherShape;
+/// The conversion between channel maps, re-exported for the errors it gives.
+#[doc(no_inline)]
+pub use tutti_dsp_spatial;
+/// The units, such as sample rates and decibels, that an export takes and reports, re-exported.
+#[doc(no_inline)]
+pub use tutti_units;
 // The metadata of each format has its own types.
 #[doc(no_inline)]
 pub use tutti_flac::CompressionLevel;
