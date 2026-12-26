@@ -44,4 +44,4 @@ tutti-mp3 = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = 
 rubato = { version = "5.1.1", default-features = false, features = ["fft_resampler"] }
 thiserror = "2"
 # Another resampling of whole files with `rubato`, which has the same rules, for tests.
-tutti-nodes-stream = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "4a2f72a14c0ab0184a44bbc58905db9c8b1c4fa6" }
+tutti-nodes-stream = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "9981c0309119b8aaa4cb2c19f70ae52b1b6af178" }

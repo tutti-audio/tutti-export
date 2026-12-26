@@ -734,7 +734,7 @@ dependencies = [
 [[package]]
 name = "tutti-nodes-stream"
 version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-nodes?rev=4a2f72a14c0ab0184a44bbc58905db9c8b1c4fa6#4a2f72a14c0ab0184a44bbc58905db9c8b1c4fa6"
+source = "git+https://github.com/tutti-audio/tutti-nodes?rev=9981c0309119b8aaa4cb2c19f70ae52b1b6af178#9981c0309119b8aaa4cb2c19f70ae52b1b6af178"
 dependencies = [
  "rtrb",
  "rubato",
