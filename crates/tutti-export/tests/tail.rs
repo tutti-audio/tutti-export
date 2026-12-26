@@ -148,3 +148,44 @@ fn an_invalid_block_is_ignored() {
     let next = tail.process(Planes::mono(&[0.25; 3])).unwrap();
     assert_eq!(next.plane(0), [0.25; 3]);
 }
+
+/// Loud audio after the end is not returned, whichever limit ended the tail.
+#[test]
+fn a_finished_tail_stays_finished() {
+    let mut silent = short(MONO);
+    silent.process(Planes::mono(&[0.0; 100])).unwrap();
+    let mut long = short(MONO);
+    long.process(Planes::mono(&[0.5; 1000])).unwrap();
+    for tail in [silent, long] {
+        let mut tail = tail.max_len(Samples::new(5000));
+        assert!(tail.is_finished());
+        let after = tail.process(Planes::mono(&[0.5; 10])).unwrap();
+        assert_eq!(after.frames(), Samples::ZERO);
+    }
+}
+
+/// Quiet frames that are kept between calls keep their channels.
+#[test]
+fn kept_frames_have_all_channels() {
+    let left = frames(400, &[5, 90]);
+    let right: Vec<f32> = left.iter().map(|sample| sample * 0.5).collect();
+    let audio = PlanesBuf::from_channels(&[left.clone(), right.clone()]).unwrap();
+    let mut tail = short(STEREO);
+    let mut file = PlanesBuf::new(ChannelCount::STEREO);
+    for start in (0..400).step_by(7) {
+        let block = audio.as_planes().slice(start..(start + 7).min(400));
+        file.append_planes(tail.process(block).unwrap()).unwrap();
+    }
+    assert!(tail.is_finished());
+    assert_eq!(file.as_planes().plane(0), &left[..91]);
+    assert_eq!(file.as_planes().plane(1), &right[..91]);
+}
+
+#[test]
+fn no_silence_is_the_same_as_one_frame() {
+    for max_silence in [0, 1] {
+        let tail = short(MONO).max_silence(Samples::new(max_silence));
+        assert!(!tail.is_finished());
+        assert_eq!(run(tail, &[0.5, 0.5, 0.0, 0.5], 4).0, [0.5, 0.5]);
+    }
+}
