@@ -23,6 +23,14 @@ jobs:
       - run: cargo doc --no-deps --all-features --locked
         env:
           RUSTDOCFLAGS: -D warnings
+      # A link to an item behind a feature must hold with the feature off.
+      - run: cargo doc --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+      # The private items' docs link to each other too: a broken or redundant link there fails the build.
+      - run: cargo doc --no-deps --all-features --document-private-items --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
       - run: cargo check --target wasm32-unknown-unknown --locked
 
   # `cfg(docsrs)` is how docs.rs builds the docs: it needs nightly (`feature(doc_cfg)`).
