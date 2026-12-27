@@ -9,12 +9,12 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use tutti_buffers::ChannelMap;
 use tutti_export::{
-    AiffOptions, AiffSampleFormat, BitRate, CompressionLevel, DitherShape, ExportOptions, FadeLaw,
-    FlacOptions, FlacSampleFormat, Format, Mp3Options, Normalization, ProcessorOptions, Quality,
-    VorbisOptions, WavOptions, WavSampleFormat, tutti_aiff, tutti_flac, tutti_mp3, tutti_vorbis,
-    tutti_wav,
+    AiffOptions, AiffSampleFormat, BitRate, CompressionLevel, DitherShape, ExportOptions,
+    ExportTail, FadeLaw, FlacOptions, FlacSampleFormat, Format, Mp3Options, Normalization,
+    ProcessorOptions, Quality, VorbisOptions, WavOptions, WavSampleFormat, tutti_aiff, tutti_flac,
+    tutti_mp3, tutti_vorbis, tutti_wav,
 };
-use tutti_units::{Db, Frame, SampleRate, Samples};
+use tutti_units::{Db, Frame, SampleRate, Samples, Seconds};
 
 fn saves_as<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T, json: &str) {
     assert_eq!(serde_json::to_string(&value).unwrap(), json);
@@ -67,11 +67,20 @@ fn settings_save_by_name_and_read_back() {
         .fade_in(Samples::new(480), FadeLaw::EqualPower)
         .dither(DitherShape::Triangular)
         .dither_seed(5);
+    saves_as(ExportTail::Cut, r#""Cut""#);
+    saves_as(
+        ExportTail::UntilQuiet {
+            below: Db::new(-90.0),
+            max_length: Seconds::new(1.5),
+        },
+        r#"{"UntilQuiet":{"below":-90.0,"max_length":1.5}}"#,
+    );
+    saves_as(ExportTail::Length(Seconds::new(2.0)), r#"{"Length":2.0}"#);
     saves_as(
         options,
         concat!(
             r#"{"format":{"Wav":{"sample_format":"I16","allows_rf64":true}},"#,
-            r#""processor":{"channels":null,"sample_rate":null,"latency":0,"start":0,"end":null},"#,
+            r#""channels":null,"sample_rate":null,"#,
             r#""gain":-3.0,"max_true_peak":-1.0,"fade_in":{"len":480,"law":"EqualPower"},"#,
             r#""fade_out":null,"dither":"Triangular","seed":5}"#,
         ),
@@ -103,7 +112,14 @@ fn settings_with_a_default_read_an_empty_map_as_it() {
 fn a_setting_without_a_default_is_required() {
     let options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
     let whole = serde_json::to_value(&options).unwrap();
-    for name in ["format", "processor", "gain", "dither", "seed"] {
+    for name in [
+        "format",
+        "channels",
+        "sample_rate",
+        "gain",
+        "dither",
+        "seed",
+    ] {
         let mut left_out = whole.clone();
         left_out.as_object_mut().unwrap().remove(name);
         let read = serde_json::from_value::<ExportOptions>(left_out);

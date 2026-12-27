@@ -1,21 +1,33 @@
 //! Tests of the end of the sound after a song.
 
 use tutti_buffers::{ChannelCount, ChannelIndex, ChannelMap, Planes, PlanesBuf, SignalSpec};
-use tutti_export::{ProcessError, Tail};
-use tutti_units::{Db, Frame, SampleRate, Samples};
+use tutti_export::{ExportTail, ProcessError, TailTrimmer};
+use tutti_units::{Db, Frame, SampleRate, Samples, Seconds};
 
 const STEREO: SignalSpec = SignalSpec::new(ChannelMap::STEREO, SampleRate::HZ_48000);
 const MONO: SignalSpec = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
 
+/// The time of `count` frames.
+fn time(count: u32) -> Seconds {
+    Seconds::new(f64::from(count) / 48_000.0)
+}
+
+/// A trimmer that ends when the sound is quieter than `below`, or after `max_frames`.
+fn until_quiet(spec: SignalSpec, below: Db, max_frames: u32) -> TailTrimmer<f32> {
+    let tail = ExportTail::UntilQuiet {
+        below,
+        max_length: time(max_frames),
+    };
+    TailTrimmer::new(spec, tail)
+}
+
 /// A tail at -60 dB, an amplitude of 0.001, that ends after 100 quiet frames or 1000 in all.
-fn short(spec: SignalSpec) -> Tail<f32> {
-    Tail::new(spec, Db::new(-60.0))
-        .max_silence(Samples::new(100))
-        .max_len(Samples::new(1000))
+fn short(spec: SignalSpec) -> TailTrimmer<f32> {
+    until_quiet(spec, Db::new(-60.0), 1000).max_silence(Samples::new(100))
 }
 
 /// Passes one channel in blocks, and returns the frames of the file and the number of blocks used.
-fn run(mut tail: Tail<f32>, audio: &[f32], block: usize) -> (Vec<f32>, usize) {
+fn run(mut tail: TailTrimmer<f32>, audio: &[f32], block: usize) -> (Vec<f32>, usize) {
     let mut file = Vec::new();
     let mut blocks = 0;
     for block in audio.chunks(block) {
@@ -78,7 +90,7 @@ fn a_tail_that_stays_loud_ends_at_its_maximum() {
         );
         assert_eq!(run(short(MONO), &audio, block).0, audio[..951]);
     }
-    assert!(short(MONO).max_len(Samples::ZERO).is_finished());
+    assert!(until_quiet(MONO, Db::new(-60.0), 0).is_finished());
 }
 
 /// A frame is loud if one channel is, and all channels are returned.
@@ -101,7 +113,7 @@ fn each_channel_counts() {
 #[test]
 fn the_threshold_is_quiet() {
     let run_at = |threshold: Db, level: f32| {
-        let tail = Tail::new(MONO, threshold).max_silence(Samples::new(100));
+        let tail = until_quiet(MONO, threshold, 48_000).max_silence(Samples::new(100));
         let mut audio = vec![0.0; 200];
         audio[20] = level;
         run(tail, &audio, 200).0.len()
@@ -114,9 +126,9 @@ fn the_threshold_is_quiet() {
 }
 
 #[test]
-fn defaults_are_2_and_30_seconds() {
+fn the_silence_is_2_seconds_by_default() {
     let blocks_until_end = |level: f32| {
-        let mut tail = Tail::new(MONO, Db::new(-60.0));
+        let mut tail = until_quiet(MONO, Db::new(-60.0), 30 * 48_000);
         let mut blocks = 0;
         while !tail.is_finished() {
             tail.process(Planes::mono(&[level; 480])).unwrap();
@@ -156,8 +168,9 @@ fn a_finished_tail_stays_finished() {
     silent.process(Planes::mono(&[0.0; 100])).unwrap();
     let mut long = short(MONO);
     long.process(Planes::mono(&[0.5; 1000])).unwrap();
+    // Allowing a longer silence does not start a tail again.
     for tail in [silent, long] {
-        let mut tail = tail.max_len(Samples::new(5000));
+        let mut tail = tail.max_silence(Samples::new(5000));
         assert!(tail.is_finished());
         let after = tail.process(Planes::mono(&[0.5; 10])).unwrap();
         assert_eq!(after.frames(), Samples::ZERO);
@@ -188,4 +201,46 @@ fn no_silence_is_the_same_as_one_frame() {
         assert!(!tail.is_finished());
         assert_eq!(run(tail, &[0.5, 0.5, 0.0, 0.5], 4).0, [0.5, 0.5]);
     }
+}
+
+#[test]
+fn a_length_is_taken_as_it_is_also_if_silent() {
+    for block in [1, 64, 1000, 2000] {
+        let audio = frames(2000, &[10]);
+        let tail = TailTrimmer::new(MONO, ExportTail::Length(time(1000)));
+        let (file, blocks) = run(tail, &audio, block);
+        assert_eq!(file, audio[..1000], "blocks of {block}");
+        assert_eq!(blocks, 1000_usize.div_ceil(block), "blocks of {block}");
+    }
+}
+
+/// The frames are those of the block, not a copy.
+#[test]
+fn a_length_returns_the_block_without_a_copy() {
+    let audio = [0.5; 100];
+    let mut trimmer = TailTrimmer::new(MONO, ExportTail::Length(time(1000)));
+    let returned = trimmer.process(Planes::mono(&audio)).unwrap();
+    assert!(std::ptr::eq(returned.plane(0), &audio));
+}
+
+#[test]
+fn a_cut_tail_is_over_at_once() {
+    let mut trimmer = TailTrimmer::<f32>::new(MONO, ExportTail::Cut);
+    assert!(trimmer.is_finished());
+    let returned = trimmer.process(Planes::mono(&[0.5; 10])).unwrap();
+    assert_eq!(returned.frames(), Samples::ZERO);
+    assert_eq!(ExportTail::default(), ExportTail::Cut);
+}
+
+/// The exporter refuses samples that are not numbers, so a length does not read them.
+#[test]
+fn a_length_does_not_read_the_samples() {
+    let mut trimmer = TailTrimmer::new(MONO, ExportTail::Length(time(10)));
+    let returned = trimmer.process(Planes::mono(&[f32::NAN; 4])).unwrap();
+    assert_eq!(returned.frames(), Samples::new(4));
+    let stereo = PlanesBuf::<f32>::zero(ChannelCount::STEREO, Samples::new(4));
+    assert!(matches!(
+        trimmer.process(stereo.as_planes()),
+        Err(ProcessError::ChannelCountMismatch { .. })
+    ));
 }

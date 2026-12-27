@@ -10,7 +10,7 @@ use tutti_buffers::{
 use tutti_export::{
     AiffOptions, AiffSampleFormat, BitRate, CompressionLevel, DitherShape, ExportError,
     ExportOptions, FlacOptions, FlacSampleFormat, Format, Mp3Options, ProcessError,
-    ProcessorOptions, Quality, SpecError, VorbisOptions, WavOptions, WavSampleFormat,
+    ProcessorOptions, Quality, Render, SpecError, VorbisOptions, WavOptions, WavSampleFormat,
 };
 use tutti_units::{Frame, SampleRate, Samples};
 
@@ -95,11 +95,15 @@ fn audio_is_converted() {
         .range(Frame::new(5000)..Frame::new(15_001));
     options
         .channels(ChannelMap::MONO)
-        .sample_rate(SampleRate::HZ_44100)
+        .sample_rate(SampleRate::HZ_44100);
+    let expected = processor.convert(&audio).unwrap();
+    let render = Render::new(audio.spec())
         .latency(Samples::new(100))
         .range(Frame::new(5000)..Frame::new(15_001));
-    let expected = processor.convert(&audio).unwrap();
-    let file = tutti_wav::decode(&export(&options, &audio)).unwrap();
+    let mut exporter = options.create(Cursor::new(Vec::new()), render).unwrap();
+    exporter.write(audio.as_planes()).unwrap();
+    let (file, _) = exporter.finish().unwrap();
+    let file = tutti_wav::decode(&file.into_inner()).unwrap();
     assert!(file.into_audio_buf::<f32>().as_planes() == expected.as_planes());
 }
 
@@ -575,12 +579,13 @@ fn all_speakers_of_the_mask() {
 #[test]
 fn long_files() {
     let create = |format: Format, frames: Option<u64>| {
-        let mut options = ExportOptions::new(format);
+        let options = ExportOptions::new(format);
+        let mut render = Render::new(stereo());
         if let Some(frames) = frames {
-            options.range(..Frame::new(frames));
+            render = render.range(..Frame::new(frames));
         }
         let mut file = Cursor::new(Vec::new());
-        let result = options.create::<_, f32>(&mut file, stereo()).map(drop);
+        let result = options.create::<_, f32>(&mut file, render).map(drop);
         (result, file.into_inner())
     };
     let wav = WavOptions::new(WavSampleFormat::I16);
@@ -695,10 +700,12 @@ fn errors_are_permanent() {
     ));
     assert!(matches!(exporter.finish(), Err(ExportError::Incomplete)));
 
-    let mut options = wav(WavSampleFormat::I16);
-    options.range(..Frame::new(2));
+    let options = wav(WavSampleFormat::I16);
     let audio = noise::<f32>(stereo(), 1);
-    let error = options.export(Cursor::new(Vec::new()), &audio).unwrap_err();
+    let render = Render::new(audio.spec()).range(..Frame::new(2));
+    let mut exporter = options.create(Cursor::new(Vec::new()), render).unwrap();
+    exporter.write(audio.as_planes()).unwrap();
+    let error = exporter.finish().unwrap_err();
     assert!(matches!(
         error,
         ExportError::Process(ProcessError::TooFewFrames { .. })
@@ -837,4 +844,22 @@ fn empty_files() {
 fn exporter_is_send() {
     fn check<T: Send>() {}
     check::<tutti_export::Exporter<std::fs::File, f32>>();
+}
+
+#[test]
+fn interleaved_blocks_give_the_same_file() {
+    let audio = noise::<f32>(stereo(), 20_000);
+    let options = wav(WavSampleFormat::I16);
+    let planar = export(&options, &audio);
+    let mut samples = vec![0.0; 40_000];
+    audio.as_planes().interleave_into(&mut samples).unwrap();
+    let mut exporter = options
+        .create(Cursor::new(Vec::new()), audio.spec())
+        .unwrap();
+    for block in samples.chunks(2 * 333) {
+        let block = Interleaved::new(block, ChannelCount::STEREO).unwrap();
+        exporter.write_interleaved(block).unwrap();
+    }
+    let (file, _) = exporter.finish().unwrap();
+    assert!(file.into_inner() == planar);
 }

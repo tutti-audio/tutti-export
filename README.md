@@ -30,7 +30,7 @@ use std::io::Cursor;
 
 use tutti_export::tutti_buffers::{ChannelMap, Planes, SignalSpec};
 use tutti_export::tutti_units::{Frame, SampleRate, Samples};
-use tutti_export::{ExportOptions, WavOptions, WavSampleFormat};
+use tutti_export::{ExportOptions, Render, WavOptions, WavSampleFormat};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // What is rendered: one channel at 48,000 frames a second.
@@ -39,13 +39,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // What the file gets: two channels at 44,100 frames a second.
     let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::I24));
     options
-        .channels(ChannelMap::STEREO)
-        .sample_rate(SampleRate::HZ_44100)
-        // The effects of this render put out their sound 64 frames late.
-        .latency(Samples::new(64));
+    .channels(ChannelMap::STEREO)
+    .sample_rate(SampleRate::HZ_44100);
+// The effects of this render put out their sound 64 frames late.
+let render = Render::new(rendered).latency(Samples::new(64));
 
     let file = Cursor::new(Vec::new()); // or a `std::fs::File`
-    let mut exporter = options.create::<_, f32>(file, rendered)?;
+    let mut exporter = options.create::<_, f32>(file, render)?;
     for _ in 0..10 {
         let block = [0.5; 512]; // the next block of the render
         exporter.write(Planes::mono(&block))?;

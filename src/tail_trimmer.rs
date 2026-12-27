@@ -1,28 +1,28 @@
-//! The sound after the end of a range.
+//! The sound after the end of a song, cut to what belongs in the file.
 
 use std::fmt;
 
 use tutti_buffers::{Planes, PlanesBuf, Sample, SignalSpec};
-use tutti_units::{Db, Frame, Samples, Seconds};
+use tutti_units::{Frame, Samples, Seconds};
 
 use crate::processor::find_invalid_sample;
-use crate::{ProcessError, RenderSample};
+use crate::{ExportTail, ProcessError, RenderSample};
 
-/// The default of [`Tail::max_silence`].
+/// The default of [`TailTrimmer::max_silence`].
 const DEFAULT_MAX_SILENCE: Seconds = Seconds::new(2.0);
 
-/// The default of [`Tail::max_len`].
-const DEFAULT_MAX_LEN: Seconds = Seconds::new(30.0);
-
-/// Finds the end of the sound that rings on after the end of a song, such as that of a reverb.
+/// Takes the sound that rings on after the end of a song, such as that of a reverb, and drops what
+/// does not belong in the file.
 ///
-/// That sound is the *tail*. After the last frame of the song, render more blocks and pass each to
-/// [`process`](Self::process), which returns the frames that belong in the file. Stop when
-/// [`is_finished`](Self::is_finished) returns `true`.
+/// That sound is the *tail*, and an [`ExportTail`] says how much of it the file gets. After the
+/// last frame of the song, render more blocks and pass each to [`process`](Self::process), which
+/// returns the frames that belong in the file. Stop when [`is_finished`](Self::is_finished) returns
+/// `true`.
 ///
-/// The tail ends after the last frame that is louder than a threshold. This frame is only known
-/// after enough silence, so quiet frames are kept until a loud one follows, and left out if none
-/// does. The size of the blocks does not change the result.
+/// With [`ExportTail::UntilQuiet`], the tail ends after the last frame that is louder than the
+/// threshold. This frame is only known after enough silence, so quiet frames are kept until a loud
+/// one follows, and left out if none does. The size of the blocks does not change the result. The
+/// other modes return the frames of the block as they are, without a copy.
 ///
 /// # Examples
 ///
@@ -32,8 +32,8 @@ const DEFAULT_MAX_LEN: Seconds = Seconds::new(30.0);
 /// use std::io::Cursor;
 ///
 /// use tutti_buffers::{ChannelMap, Planes, SignalSpec};
-/// use tutti_export::{ExportOptions, Tail, WavOptions, WavSampleFormat};
-/// use tutti_units::{Db, Frame, SampleRate};
+/// use tutti_export::{ExportOptions, ExportTail, TailTrimmer, WavOptions, WavSampleFormat};
+/// use tutti_units::{Db, Frame, SampleRate, Seconds};
 ///
 /// let spec = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
 /// let options = ExportOptions::new(WavOptions::new(WavSampleFormat::F32));
@@ -41,14 +41,18 @@ const DEFAULT_MAX_LEN: Seconds = Seconds::new(30.0);
 /// exporter.write(Planes::mono(&[0.5; 1000]))?; // the song
 ///
 /// let mut level = 0.5;
-/// let mut tail = Tail::new(spec, Db::new(-90.0));
-/// while !tail.is_finished() {
+/// let tail = ExportTail::UntilQuiet {
+///     below: Db::new(-90.0),
+///     max_length: Seconds::new(30.0),
+/// };
+/// let mut trimmer = TailTrimmer::new(spec, tail);
+/// while !trimmer.is_finished() {
 ///     // The next block of the render, which decays.
 ///     let block = [(); 512].map(|()| {
 ///         level *= 0.99;
 ///         level
 ///     });
-///     exporter.write(tail.process(Planes::mono(&block))?)?;
+///     exporter.write(trimmer.process(Planes::mono(&block))?)?;
 /// }
 /// let (_, report) = exporter.finish()?;
 /// // 962 frames of the tail are louder than -90 dB.
@@ -63,13 +67,15 @@ const DEFAULT_MAX_LEN: Seconds = Seconds::new(30.0);
 ///
 /// # Latency and ranges
 ///
-/// With a [latency](crate::ExportOptions::latency), the song ends that many frames later in the
-/// render. Pass the exporter all frames up to there, and only the ones after them to the tail. The
-/// [range](crate::ExportOptions::range) of the exporter must have no end.
-#[must_use = "a tail does nothing until audio is passed to it"]
+/// With a [latency](crate::Render::latency), the song ends that many frames later in the render.
+/// Pass the exporter all frames up to there, and only the ones after them to the trimmer. The
+/// [range](crate::Render::range) of the exporter must have no end.
+#[must_use = "a trimmer does nothing until audio is passed to it"]
 #[derive(Clone)]
-pub struct Tail<F: RenderSample> {
+pub struct TailTrimmer<F: RenderSample> {
     spec: SignalSpec,
+    /// Whether the end is where the sound gets quiet. Otherwise it is after `max_len` frames.
+    until_quiet: bool,
     /// The largest value of a quiet sample.
     threshold: F,
     max_silence: Samples,
@@ -85,21 +91,29 @@ pub struct Tail<F: RenderSample> {
     has_ended: bool,
 }
 
-impl<F: RenderSample> Tail<F> {
-    /// Creates a tail for audio with the channels and sample rate of `spec`.
+impl<F: RenderSample> TailTrimmer<F> {
+    /// Creates a trimmer for audio with the channels and sample rate of `spec`.
     ///
-    /// A frame is quiet if no channel of it is louder than `threshold`, relative to full scale. -90
-    /// dB is about the smallest level of a file with 16 bits. With negative infinity, only samples
-    /// of zero are quiet. The level is that of the render, before the exporter changes its gain.
+    /// A frame is quiet if no channel of it is louder than the threshold of `tail`. The level is
+    /// that of the render, before the exporter changes its gain.
     ///
-    /// See [`Tail`] for an example.
-    pub fn new(spec: SignalSpec, threshold: Db) -> Self {
+    /// See [`TailTrimmer`] and [`ExportTail`] for examples.
+    pub fn new(spec: SignalSpec, tail: ExportTail) -> Self {
         let channels = spec.channels.channels();
+        let (until_quiet, threshold, length) = match tail {
+            ExportTail::Cut => (false, F::ZERO, Seconds::new(0.0)),
+            ExportTail::Length(length) => (false, F::ZERO, length),
+            ExportTail::UntilQuiet { below, max_length } => {
+                let threshold = <F as Sample>::from_f64(below.to_amplitude().get());
+                (true, threshold, max_length)
+            }
+        };
         Self {
             spec,
-            threshold: <F as Sample>::from_f64(threshold.to_amplitude().get()),
+            until_quiet,
+            threshold,
             max_silence: DEFAULT_MAX_SILENCE.to_samples(spec.sample_rate),
-            max_len: DEFAULT_MAX_LEN.to_samples(spec.sample_rate),
+            max_len: length.to_samples(spec.sample_rate),
             position: 0,
             silence: 0,
             kept: PlanesBuf::new(channels),
@@ -111,7 +125,7 @@ impl<F: RenderSample> Tail<F> {
     /// Sets the number of quiet frames in a row that end the tail. The default is 2 seconds.
     ///
     /// It must be longer than the longest echo. Zero is the same as one. Set it before the first
-    /// block.
+    /// block. It only matters with [`ExportTail::UntilQuiet`].
     ///
     /// # Examples
     ///
@@ -119,50 +133,24 @@ impl<F: RenderSample> Tail<F> {
     ///
     /// ```
     /// use tutti_buffers::{ChannelMap, Planes, SignalSpec};
-    /// use tutti_export::Tail;
-    /// use tutti_units::{Db, SampleRate, Samples};
+    /// use tutti_export::{ExportTail, TailTrimmer};
+    /// use tutti_units::{Db, SampleRate, Samples, Seconds};
     ///
     /// let spec = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
-    /// let mut tail = Tail::<f32>::new(spec, Db::new(-90.0)).max_silence(Samples::new(3));
+    /// let tail = ExportTail::UntilQuiet {
+    ///     below: Db::new(-90.0),
+    ///     max_length: Seconds::new(1.0),
+    /// };
+    /// let mut trimmer = TailTrimmer::<f32>::new(spec, tail).max_silence(Samples::new(3));
     /// // Loud, two quiet (kept), loud, three quiet (the end), loud (too late).
     /// let block = [0.5, 0.0, 0.0, 0.5, 0.0, 0.0, 0.0, 0.5];
-    /// let kept = tail.process(Planes::mono(&block))?;
+    /// let kept = trimmer.process(Planes::mono(&block))?;
     /// assert_eq!(kept.plane(0), [0.5, 0.0, 0.0, 0.5]);
-    /// assert!(tail.is_finished());
+    /// assert!(trimmer.is_finished());
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn max_silence(mut self, max_silence: Samples) -> Self {
         self.max_silence = max_silence;
-        self
-    }
-
-    /// Sets the number of frames after which the tail ends although it is still loud. The default
-    /// is 30 seconds.
-    ///
-    /// A short [fade](crate::ExportOptions::fade_out) avoids a click there. The exporter fades the
-    /// end of every file, so also that of a tail that ends in silence, or of the song if the tail
-    /// is empty.
-    ///
-    /// Set it before the first block.
-    ///
-    /// # Examples
-    ///
-    /// A sound that never gets quiet is cut after four frames:
-    ///
-    /// ```
-    /// use tutti_buffers::{ChannelMap, Planes, SignalSpec};
-    /// use tutti_export::Tail;
-    /// use tutti_units::{Db, SampleRate, Samples};
-    ///
-    /// let spec = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
-    /// let mut tail = Tail::<f32>::new(spec, Db::new(-90.0)).max_len(Samples::new(4));
-    /// let kept = tail.process(Planes::mono(&[0.5; 10]))?;
-    /// assert_eq!(kept.plane(0).len(), 4);
-    /// assert!(tail.is_finished());
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn max_len(mut self, max_len: Samples) -> Self {
-        self.max_len = max_len;
         self
     }
 
@@ -178,24 +166,32 @@ impl<F: RenderSample> Tail<F> {
     ///
     /// # Errors
     ///
-    /// Returns [`ProcessError::ChannelCountMismatch`] if `block` has the wrong number of channels,
-    /// or [`ProcessError::InvalidSample`] if a sample is not a number or too large, also after the
-    /// end of the tail. The block is then ignored.
+    /// Returns [`ProcessError::ChannelCountMismatch`] if `block` has the wrong number of channels.
+    /// With [`ExportTail::UntilQuiet`] it returns [`ProcessError::InvalidSample`] if a sample is
+    /// not a number or too large, also after the end of the tail; the other modes do not read the
+    /// samples, which the exporter checks. After an error the block is ignored.
     ///
     /// # Examples
     ///
-    /// See [`Tail`] for an example.
+    /// See [`TailTrimmer`] for an example.
     #[expect(
         clippy::missing_panics_doc,
         reason = "all blocks have the same channels"
     )]
-    pub fn process(&mut self, block: Planes<'_, F>) -> Result<Planes<'_, F>, ProcessError> {
+    pub fn process<'a>(&'a mut self, block: Planes<'a, F>) -> Result<Planes<'a, F>, ProcessError> {
         let expected = self.spec.channels.channels();
         if block.channels() != expected {
             return Err(ProcessError::ChannelCountMismatch {
                 expected,
                 found: block.channels(),
             });
+        }
+        let remaining = (self.max_len.get() as u64).saturating_sub(self.position);
+        let frames = usize::try_from(remaining).unwrap_or(usize::MAX);
+        let frames = frames.min(block.frames().get());
+        if !self.until_quiet {
+            self.position += frames as u64;
+            return Ok(block.slice(..frames));
         }
         if let Some((frame, channel)) = find_invalid_sample(&block) {
             return Err(ProcessError::InvalidSample {
@@ -208,9 +204,6 @@ impl<F: RenderSample> Tail<F> {
             return Ok(self.returned.as_planes());
         }
 
-        let remaining = self.max_len.get() as u64 - self.position;
-        let frames = usize::try_from(remaining).unwrap_or(usize::MAX);
-        let frames = frames.min(block.frames().get());
         // One past the last loud frame of the block.
         let mut loud_end = 0;
         for frame in 0..frames {
@@ -247,11 +240,12 @@ impl<F: RenderSample> Tail<F> {
     }
 }
 
-impl<F: RenderSample> fmt::Debug for Tail<F> {
+impl<F: RenderSample> fmt::Debug for TailTrimmer<F> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
-            .debug_struct("Tail")
+            .debug_struct("TailTrimmer")
             .field("spec", &self.spec)
+            .field("until_quiet", &self.until_quiet)
             .field("threshold", &self.threshold)
             .field("max_silence", &self.max_silence)
             .field("max_len", &self.max_len)

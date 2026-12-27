@@ -1,13 +1,13 @@
 //! Tests of texts, pictures, markers, loops and the broadcast extension.
 
 use std::io::Cursor;
-use std::ops::Range;
+use std::ops::{Range, RangeBounds};
 
 use tutti_buffers::{AudioBuf, Planes};
 use tutti_export::{
     AiffOptions, AiffSampleFormat, ExportError, ExportOptions, FlacOptions, FlacSampleFormat,
-    Format, Mp3Options, ProcessError, VorbisOptions, WavOptions, WavSampleFormat, tutti_aiff,
-    tutti_flac, tutti_mp3, tutti_vorbis, tutti_wav,
+    Format, Mp3Options, ProcessError, Render, Report, VorbisOptions, WavOptions, WavSampleFormat,
+    tutti_aiff, tutti_flac, tutti_mp3, tutti_vorbis, tutti_wav,
 };
 use tutti_units::{Cents, Frame, SampleRate, Samples};
 
@@ -26,11 +26,32 @@ fn aiff_options() -> AiffOptions {
 }
 
 /// Exports 1000 frames after a latency of 7.
-fn export(options: &mut ExportOptions) -> Vec<u8> {
+fn export(options: &ExportOptions) -> Vec<u8> {
+    export_after_latency(options, ..)
+}
+
+/// Exports the frames of `range` of 1000 frames after a latency of 7.
+fn export_after_latency(options: &ExportOptions, range: impl RangeBounds<Frame>) -> Vec<u8> {
     let audio = AudioBuf::from_mono(RATE, &[0.1f32; 1007]);
-    options.latency(Samples::new(7));
-    let (file, _) = options.export(Cursor::new(Vec::new()), &audio).unwrap();
+    let render = Render::new(audio.spec())
+        .latency(Samples::new(7))
+        .range(range);
+    let mut exporter = options.create(Cursor::new(Vec::new()), render).unwrap();
+    exporter.write(audio.as_planes()).unwrap();
+    let (file, _) = exporter.finish().unwrap();
     file.into_inner()
+}
+
+/// Exports the frames of `range` of `audio`.
+fn export_range(
+    options: &ExportOptions,
+    audio: &AudioBuf<f32>,
+    range: impl RangeBounds<Frame>,
+) -> Result<(Cursor<Vec<u8>>, Report), ExportError> {
+    let render = Render::new(audio.spec()).range(range);
+    let mut exporter = options.create(Cursor::new(Vec::new()), render)?;
+    exporter.write(audio.as_planes())?;
+    exporter.finish()
 }
 
 fn wav_marker(position: u64, len: usize) -> tutti_wav::Marker {
@@ -68,7 +89,7 @@ fn positions_follow_the_range() {
         wav_marker(300, 5),
         wav_marker(0, 1000),
     ];
-    let mut options = ExportOptions::new(wav_options().markers(markers));
+    let options = ExportOptions::new(wav_options().markers(markers));
     let expected = [
         ("100+0", 0, 0),
         ("300+0", 200, 0),
@@ -78,8 +99,8 @@ fn positions_follow_the_range() {
         ("0+1000", 0, 200),
     ];
     let expected = expected.map(|(name, position, len)| (name.to_owned(), position, len));
-    options.range(Frame::new(100)..Frame::new(300));
-    assert_eq!(wav_markers(&export(&mut options)), expected);
+    let file = export_after_latency(&options, frames(100..300));
+    assert_eq!(wav_markers(&file), expected);
 }
 
 /// Without an end of the range, the end of the audio decides which markers are in the file.
@@ -91,25 +112,24 @@ fn positions_with_unknown_end() {
         wav_marker(1001, 0),
         wav_marker(990, 90),
     ];
-    let mut options = ExportOptions::new(wav_options().markers(markers.clone()));
-    options.range(Frame::new(10)..);
+    let options = ExportOptions::new(wav_options().markers(markers.clone()));
     let expected = [
         ("1000+0".to_owned(), 990, 0),
         ("990+90".to_owned(), 980, 10),
     ];
-    assert_eq!(wav_markers(&export(&mut options)), expected);
+    let file = export_after_latency(&options, Frame::new(10)..);
+    assert_eq!(wav_markers(&file), expected);
 
     let aiff = |position| tutti_aiff::Marker::new(Frame::new(position), "marker");
     let aiff_options = aiff_options().markers([aiff(5), aiff(1000), aiff(1001)]);
-    let file = export(ExportOptions::new(aiff_options).range(Frame::new(10)..));
+    let file = export_after_latency(&ExportOptions::new(aiff_options), Frame::new(10)..);
     let markers = tutti_aiff::Markers::parse(&file).unwrap().unwrap().markers;
     assert_eq!(markers, [aiff(990)]);
 
     // The audio ends before the range starts, inside a region.
-    let mut options = ExportOptions::new(wav_options().markers([wav_marker(10, 5000)]));
-    options.range(Frame::new(2000)..);
+    let options = ExportOptions::new(wav_options().markers([wav_marker(10, 5000)]));
     let audio = AudioBuf::from_mono(RATE, &[0.1f32; 1000]);
-    let result = options.export(Cursor::new(Vec::new()), &audio);
+    let result = export_range(&options, &audio, Frame::new(2000)..);
     assert!(matches!(
         result,
         Err(ExportError::Process(ProcessError::TooFewFrames { .. }))
@@ -124,15 +144,14 @@ fn positions_at_another_rate() {
         wav_marker(1000, 0),
     ];
     let mut options = ExportOptions::new(wav_options().markers(markers));
-    options
-        .sample_rate(SampleRate::HZ_96000)
-        .range(Frame::new(100)..);
+    options.sample_rate(SampleRate::HZ_96000);
     let expected = [
         ("100+0".to_owned(), 0, 0),
         ("201+100".to_owned(), 202, 200),
         ("1000+0".to_owned(), 1800, 0),
     ];
-    assert_eq!(wav_markers(&export(&mut options)), expected);
+    let file = export_after_latency(&options, Frame::new(100)..);
+    assert_eq!(wav_markers(&file), expected);
 }
 
 /// The start is at 1.84 frames at the rate of the file, and the marker at 11.94. So they are at frames
@@ -140,11 +159,9 @@ fn positions_at_another_rate() {
 #[test]
 fn positions_are_rounded_in_the_whole_audio() {
     let mut options = ExportOptions::new(wav_options().markers([wav_marker(13, 0)]));
-    options
-        .sample_rate(SampleRate::HZ_44100)
-        .range(Frame::new(2)..);
+    options.sample_rate(SampleRate::HZ_44100);
     assert_eq!(
-        wav_markers(&export(&mut options)),
+        wav_markers(&export_after_latency(&options, Frame::new(2)..)),
         [("13+0".to_owned(), 10, 0)]
     );
 }
@@ -161,12 +178,14 @@ fn far_positions() {
             .allow_rf64(allows_rf64)
             .markers(markers)
             .instrument(instrument.clone());
-        let mut options = ExportOptions::new(format);
+        let options = ExportOptions::new(format);
         for has_end in [false, true] {
-            if has_end {
-                options.range(..Frame::new(100));
-            }
-            let (file, report) = options.export(Cursor::new(Vec::new()), &audio).unwrap();
+            let result = if has_end {
+                export_range(&options, &audio, ..Frame::new(100))
+            } else {
+                export_range(&options, &audio, ..)
+            };
+            let (file, report) = result.unwrap();
             let markers = wav_markers(&file.into_inner());
             assert_eq!(markers, [(format!("0+{}", usize::MAX), 0, 100)]);
             assert_eq!((report.omitted_markers, report.omitted_loops), (1, 1));
@@ -187,12 +206,14 @@ fn far_positions() {
 fn audio_without_frames() {
     let format = wav_options().markers([wav_marker(0, 0), wav_marker(0, 5), wav_marker(1, 0)]);
     let audio = AudioBuf::from_mono(RATE, &[0.0f32; 0]);
-    let mut options = ExportOptions::new(format);
+    let options = ExportOptions::new(format);
     for has_end in [false, true] {
-        if has_end {
-            options.range(..Frame::ZERO);
-        }
-        let (file, report) = options.export(Cursor::new(Vec::new()), &audio).unwrap();
+        let result = if has_end {
+            export_range(&options, &audio, ..Frame::ZERO)
+        } else {
+            export_range(&options, &audio, ..)
+        };
+        let (file, report) = result.unwrap();
         let markers = wav_markers(&file.into_inner());
         assert_eq!(markers, [("0+0".to_owned(), 0, 0)]);
         assert_eq!(report.omitted_markers, 2);
@@ -211,7 +232,8 @@ fn wav_loops() {
         instrument.base_note_offset = Cents::new(25.0);
         instrument.loops = loops;
         let mut options = ExportOptions::new(wav_options().instrument(instrument));
-        let file = export(options.sample_rate(rate).range(frames(range)));
+        options.sample_rate(rate);
+        let file = export_after_latency(&options, frames(range));
         let instrument = tutti_wav::Instrument::parse(&file).unwrap().unwrap();
         assert_eq!(instrument.base_note, Some(61));
         assert!((instrument.base_note_offset.get() - 25.0).abs() < 1e-6);
@@ -240,16 +262,21 @@ fn broadcast_extension() {
     extension.description = b"Take 3".to_vec();
     extension.time_reference = Frame::new(48_000);
     let mut options = ExportOptions::new(wav_options().broadcast_extension(extension));
-    let time_reference = |options: &mut ExportOptions| {
-        let extension = tutti_wav::BroadcastExtension::parse(&export(options));
+    let time_reference = |options: &ExportOptions, start: u64, end: Option<u64>| {
+        let start = Frame::new(start);
+        let file = match end {
+            Some(end) => export_after_latency(options, start..Frame::new(end)),
+            None => export_after_latency(options, start..),
+        };
+        let extension = tutti_wav::BroadcastExtension::parse(&file);
         let extension = extension.unwrap().unwrap();
         assert_eq!(extension.description, b"Take 3");
         extension.time_reference.get()
     };
-    assert_eq!(time_reference(&mut options), 48_000);
-    assert_eq!(time_reference(options.range(Frame::new(480)..)), 48_480);
+    assert_eq!(time_reference(&options, 0, None), 48_000);
+    assert_eq!(time_reference(&options, 480, None), 48_480);
     options.sample_rate(SampleRate::HZ_44100);
-    assert_eq!(time_reference(&mut options), 44_541);
+    assert_eq!(time_reference(&options, 480, None), 44_541);
 
     // The second file starts where the first one ends.
     let mut extension = tutti_wav::BroadcastExtension::new();
@@ -258,8 +285,8 @@ fn broadcast_extension() {
     let mut options = ExportOptions::new(wav_options().broadcast_extension(extension));
     options.sample_rate(SampleRate::HZ_44100);
     // The first file has 12 frames, because the end is at 11.03.
-    assert_eq!(time_reference(options.range(..Frame::new(12))), 1);
-    assert_eq!(time_reference(options.range(Frame::new(12)..)), 13);
+    assert_eq!(time_reference(&options, 0, Some(12)), 1);
+    assert_eq!(time_reference(&options, 12, None), 13);
 }
 
 #[test]
@@ -268,14 +295,14 @@ fn texts() {
         id: tutti_wav::InfoId::NAME,
         text: b"Morning".to_vec(),
     }];
-    let file = export(&mut ExportOptions::new(wav_options().info(texts.clone())));
+    let file = export(&ExportOptions::new(wav_options().info(texts.clone())));
     let info = tutti_wav::Info::parse(&file).unwrap().unwrap();
     assert_eq!(info.texts, texts);
 
     let mut texts = tutti_aiff::TextChunks::default();
     texts.name = Some(b"Morning".to_vec());
     let options = aiff_options().text_chunks(texts.clone());
-    let file = export(&mut ExportOptions::new(options));
+    let file = export(&ExportOptions::new(options));
     assert_eq!(tutti_aiff::TextChunks::parse(&file).unwrap(), Some(texts));
 
     let picture =
@@ -283,7 +310,7 @@ fn texts() {
     let options = FlacOptions::new(FlacSampleFormat::I16)
         .comment_fields([tutti_flac::CommentField::new("TITLE", "Morning")])
         .pictures([picture.clone()]);
-    let file = export(&mut ExportOptions::new(options));
+    let file = export(&ExportOptions::new(options));
     let mut decoder = tutti_flac::Decoder::new(tutti_flac::SliceReader::new(&file)).unwrap();
     let comment = decoder.vorbis_comment().unwrap().unwrap();
     assert_eq!(comment.get("title"), Some("Morning"));
@@ -291,7 +318,7 @@ fn texts() {
 
     let fields = [tutti_vorbis::CommentField::new("TITLE", "Morning")];
     let options = VorbisOptions::new().comment_fields(fields);
-    let file = export(&mut ExportOptions::new(options));
+    let file = export(&ExportOptions::new(options));
     let mut decoder = tutti_vorbis::Decoder::new(tutti_vorbis::SliceReader::new(&file)).unwrap();
     assert_eq!(
         decoder.comment_header().unwrap().get("title"),
@@ -303,7 +330,7 @@ fn texts() {
         tutti_mp3::Id3v2Frame::text(*b"TPE1", "Ada"),
     ];
     let options = Mp3Options::new().id3v2_frames(frames.clone());
-    let file = export(&mut ExportOptions::new(options));
+    let file = export(&ExportOptions::new(options));
     let mut decoder = tutti_mp3::Decoder::new(tutti_mp3::SliceReader::new(&file)).unwrap();
     assert_eq!(decoder.id3v2_tag().unwrap().unwrap().frames, frames);
 }
@@ -318,7 +345,7 @@ fn aiff_loops() {
         let options = aiff_options()
             .instrument(instrument)
             .markers([tutti_aiff::Marker::new(Frame::new(120), "Verse")]);
-        let file = export(ExportOptions::new(options).range(Frame::new(100)..));
+        let file = export_after_latency(&ExportOptions::new(options), Frame::new(100)..);
         let markers = tutti_aiff::Markers::parse(&file).unwrap().unwrap().markers;
         let verse = markers.iter().find(|marker| marker.name == b"Verse");
         assert_eq!(verse.unwrap().position, Frame::new(20));
@@ -385,9 +412,9 @@ fn metadata_counts_for_the_size() {
         .remaining_frames();
     let header = |options: WavOptions| {
         let mut file = Cursor::new(Vec::new());
-        let mut options = ExportOptions::new(options);
-        options.range(Frame::ZERO..Frame::new(max.get() as u64));
-        let mut exporter = options.create::<_, f32>(&mut file, spec)?;
+        let options = ExportOptions::new(options);
+        let render = Render::new(spec).range(Frame::ZERO..Frame::new(max.get() as u64));
+        let mut exporter = options.create::<_, f32>(&mut file, render)?;
         exporter.write(Planes::mono(&[0.0; 10]))?;
         drop(exporter);
         Ok::<_, ExportError>(file.into_inner())

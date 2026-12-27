@@ -1,9 +1,12 @@
 //! Tests of the fades.
 
 use std::io::Cursor;
+use std::ops::RangeBounds;
 
 use tutti_buffers::{AudioBuf, ChannelCount, ChannelMap, Interleaved, Origin, Planes, SignalSpec};
-use tutti_export::{ExportOptions, FadeLaw, WavOptions, WavSampleFormat, tutti_wav};
+use tutti_export::{
+    ExportError, ExportOptions, FadeLaw, Render, Report, WavOptions, WavSampleFormat, tutti_wav,
+};
 use tutti_units::{Frame, SampleRate, Samples};
 
 const RATE: SampleRate = SampleRate::HZ_48000;
@@ -26,6 +29,30 @@ fn export(options: &ExportOptions, audio: &AudioBuf<f32>) -> AudioBuf<f32> {
     let file = decode(file);
     assert_eq!(report.output_frames.get(), file.frames().get() as u64);
     file
+}
+
+/// Exports the frames of `range` of `audio`.
+fn export_range(
+    options: &ExportOptions,
+    audio: &AudioBuf<f32>,
+    range: impl RangeBounds<Frame>,
+) -> Result<(Cursor<Vec<u8>>, Report), ExportError> {
+    let render = Render::new(audio.spec()).range(range);
+    let mut exporter = options.create(Cursor::new(Vec::new()), render)?;
+    exporter.write(audio.as_planes())?;
+    exporter.finish()
+}
+
+/// Returns the frames of `range` of the file of mono `samples`.
+fn export_mono_range(
+    options: &ExportOptions,
+    samples: &[f32],
+    range: impl RangeBounds<Frame>,
+) -> Vec<f32> {
+    let (file, report) = export_range(options, &mono(samples), range).unwrap();
+    let file = decode(file);
+    assert_eq!(report.output_frames.get(), file.frames().get() as u64);
+    file.as_planes().plane(0).to_vec()
 }
 
 fn export_mono(options: &ExportOptions, samples: &[f32]) -> Vec<f32> {
@@ -75,10 +102,10 @@ fn fades() {
         assert_close(&export_mono(&options, &[1.0; 100]), &expected);
 
         // The fades are at the ends of the range, which can be known or not.
-        options.range(Frame::new(50)..);
-        assert_close(&export_mono(&options, &[1.0; 150]), &expected);
-        options.range(Frame::new(50)..Frame::new(150));
-        assert_close(&export_mono(&options, &[1.0; 400]), &expected);
+        let open = export_mono_range(&options, &[1.0; 150], Frame::new(50)..);
+        assert_close(&open, &expected);
+        let range = Frame::new(50)..Frame::new(150);
+        assert_close(&export_mono_range(&options, &[1.0; 400], range), &expected);
     }
 }
 
@@ -131,8 +158,8 @@ fn fades_at_another_rate() {
         .fade_in(Samples::new(100), law)
         .fade_out(Samples::new(200), law);
     // The range is far from the ends of the audio, where the resampler has a step.
-    options.range(Frame::new(5000)..Frame::new(6000));
-    let output = export_mono(&options, &[0.5; 11_000]);
+    let range = Frame::new(5000)..Frame::new(6000);
+    let output = export_mono_range(&options, &[0.5; 11_000], range);
     let mut expected = vec![0.5; 2000];
     for (sample, gain) in expected.iter_mut().zip(fade_gains(law, 200)) {
         *sample *= gain;

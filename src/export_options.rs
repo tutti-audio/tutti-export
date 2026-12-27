@@ -1,25 +1,25 @@
 //! Options for an [`Exporter`].
 
 use std::io::{Seek, Write};
-use std::ops::RangeBounds;
 
-use tutti_buffers::{AudioBuf, ChannelMap, SignalSpec};
+use tutti_buffers::{AudioBuf, ChannelMap};
 use tutti_dsp_interpolation::FadeLaw;
 use tutti_dsp_quantization::{DitherShape, Quantizer};
-use tutti_units::{Db, Frame, SampleRate, Samples};
+use tutti_units::{Db, SampleRate, Samples};
 
 use crate::fades::{Fade, FadeIn, FadeOut};
 use crate::file_writer::FileWriter;
 use crate::normalization::MAX_GAIN;
 use crate::output::Output;
 use crate::peak_limiter::PeakLimiter;
-use crate::{ExportError, Exporter, Format, ProcessorOptions, RenderSample, Report};
+use crate::{ExportError, Exporter, Format, ProcessorOptions, Render, RenderSample, Report};
 
 /// The settings of an export: the file format, and how the audio is converted on the way.
 ///
 /// Start here to write a file. Make the options for a format, change what you need, and then call
 /// [`export`](Self::export) for a whole buffer or [`create`](Self::create) for blocks. One set of
-/// options can be used for many files.
+/// options can be used for many files. What belongs to one render, its latency and the part that
+/// goes into the file, is in a [`Render`].
 ///
 /// The options of each [`Format`] also set the metadata of the file, such as its title and markers.
 ///
@@ -46,7 +46,18 @@ use crate::{ExportError, Exporter, Format, ProcessorOptions, RenderSample, Repor
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ExportOptions {
     format: Format,
-    processor: ProcessorOptions,
+    // Required: left out, as in settings that an older version saved, they would read as those of
+    // the input.
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "serde::Deserialize::deserialize")
+    )]
+    channels: Option<ChannelMap>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(deserialize_with = "serde::Deserialize::deserialize")
+    )]
+    sample_rate: Option<SampleRate>,
     gain: Db,
     max_true_peak: Option<Db>,
     fade_in: Option<Fade>,
@@ -71,7 +82,8 @@ impl ExportOptions {
     pub fn new(format: impl Into<Format>) -> Self {
         Self {
             format: format.into(),
-            processor: ProcessorOptions::new(),
+            channels: None,
+            sample_rate: None,
             gain: Db::UNITY,
             max_true_peak: None,
             fade_in: None,
@@ -91,7 +103,7 @@ impl ExportOptions {
     ///
     /// See [`ExportOptions`] for an example.
     pub fn channels(&mut self, channels: impl Into<ChannelMap>) -> &mut Self {
-        self.processor.channels(channels);
+        self.channels = Some(channels.into());
         self
     }
 
@@ -99,69 +111,7 @@ impl ExportOptions {
     ///
     /// See [`ExportOptions`] for an example.
     pub fn sample_rate(&mut self, sample_rate: SampleRate) -> &mut Self {
-        self.processor.sample_rate(sample_rate);
-        self
-    }
-
-    /// Sets the number of frames to remove from the start of the input, as
-    /// [`ProcessorOptions::latency`] does.
-    ///
-    /// # Examples
-    ///
-    /// Three frames of silence come before the sound, and the file does not have them:
-    ///
-    /// ```
-    /// use std::io::Cursor;
-    ///
-    /// use tutti_buffers::AudioBuf;
-    /// use tutti_export::{ExportOptions, WavOptions, WavSampleFormat};
-    /// use tutti_units::{Frame, SampleRate, Samples};
-    ///
-    /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.0f32, 0.0, 0.0, 0.5, 0.25]);
-    /// let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::F32));
-    /// options.latency(Samples::new(3));
-    /// let (_, report) = options.export(Cursor::new(Vec::new()), &audio)?;
-    /// assert_eq!(report.input_frames, Frame::new(5));
-    /// assert_eq!(report.output_frames, Frame::new(2));
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn latency(&mut self, latency: Samples) -> &mut Self {
-        self.processor.latency(latency);
-        self
-    }
-
-    /// Sets the part of the audio to export, as [`ProcessorOptions::range`] does.
-    ///
-    /// If the range has an end, the length of the file is known. Then [`create`](Self::create)
-    /// returns an error if it is too long for the format, or if the format cannot store the
-    /// position of a marker or loop in it.
-    ///
-    /// Without an end, such markers and loops are left out, and regions are limited to 2^32 - 1
-    /// frames, which is 24 hours at 48 kHz.
-    ///
-    /// The length of Ogg Vorbis and MP3 files is not checked at the start. An MP3 file can have
-    /// more than three years of audio.
-    ///
-    /// # Examples
-    ///
-    /// Exporting the second second of three, such as one bar of a song:
-    ///
-    /// ```
-    /// use std::io::Cursor;
-    ///
-    /// use tutti_buffers::AudioBuf;
-    /// use tutti_export::{ExportOptions, WavOptions, WavSampleFormat};
-    /// use tutti_units::{Frame, SampleRate};
-    ///
-    /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &vec![0.5f32; 3 * 48_000]);
-    /// let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
-    /// options.range(Frame::new(48_000)..Frame::new(96_000));
-    /// let (_, report) = options.export(Cursor::new(Vec::new()), &audio)?;
-    /// assert_eq!(report.output_frames, Frame::new(48_000));
-    /// # Ok::<(), Box<dyn std::error::Error>>(())
-    /// ```
-    pub fn range(&mut self, range: impl RangeBounds<Frame>) -> &mut Self {
-        self.processor.range(range);
+        self.sample_rate = Some(sample_rate);
         self
     }
 
@@ -388,8 +338,9 @@ impl ExportOptions {
         self
     }
 
-    /// Creates an exporter that writes to `writer`, for audio with the channels and sample rate of
-    /// `input`.
+    /// Creates an exporter that writes to `writer`, for the audio of `render`: a
+    /// [`SignalSpec`](tutti_buffers::SignalSpec), or a [`Render`] that also has its latency and the
+    /// part that goes into the file.
     ///
     /// It writes the initial header of the file at once. An Ogg Vorbis file has none, and is only
     /// written later. `writer` must be empty, such as a file from
@@ -427,8 +378,9 @@ impl ExportOptions {
     pub fn create<W: Write + Seek, F: RenderSample>(
         &self,
         writer: W,
-        input: SignalSpec,
+        render: impl Into<Render>,
     ) -> Result<Exporter<W, F>, ExportError> {
+        let render = render.into();
         if self.gain.get().is_nan() || self.gain.get() > MAX_GAIN {
             return Err(ExportError::InvalidGain(self.gain));
         }
@@ -437,7 +389,15 @@ impl ExportOptions {
         {
             return Err(ExportError::InvalidMaxTruePeak(max));
         }
-        let processor = self.processor.processor(input)?;
+        let mut conversion = ProcessorOptions::new();
+        if let Some(channels) = self.channels {
+            conversion.channels(channels);
+        }
+        if let Some(sample_rate) = self.sample_rate {
+            conversion.sample_rate(sample_rate);
+        }
+        conversion.latency(render.latency).range(render.range);
+        let processor = conversion.processor(render.spec)?;
         // The channels are only moved after their conversion, which does not know the speakers of
         // unnamed channels.
         let mut spec = processor.output_spec();
