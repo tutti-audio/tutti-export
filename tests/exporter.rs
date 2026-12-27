@@ -10,7 +10,7 @@ use tutti_buffers::{
 use tutti_export::{
     AiffOptions, AiffSampleFormat, BitRate, CompressionLevel, DitherShape, ExportError,
     ExportOptions, FlacOptions, FlacSampleFormat, Format, Mp3Options, ProcessError,
-    ProcessorOptions, Quality, Render, SpecError, VorbisOptions, WavOptions, WavSampleFormat,
+    ProcessorOptions, Quality, RenderSpec, SpecError, VorbisOptions, WavOptions, WavSampleFormat,
 };
 use tutti_units::{Frame, SampleRate, Samples};
 
@@ -97,7 +97,7 @@ fn audio_is_converted() {
         .channels(ChannelMap::MONO)
         .sample_rate(SampleRate::HZ_44100);
     let expected = processor.convert(&audio).unwrap();
-    let render = Render::new(audio.spec())
+    let render = RenderSpec::new(audio.spec())
         .latency(Samples::new(100))
         .range(Frame::new(5000)..Frame::new(15_001));
     let mut exporter = options.create(Cursor::new(Vec::new()), render).unwrap();
@@ -580,7 +580,7 @@ fn all_speakers_of_the_mask() {
 fn long_files() {
     let create = |format: Format, frames: Option<u64>| {
         let options = ExportOptions::new(format);
-        let mut render = Render::new(stereo());
+        let mut render = RenderSpec::new(stereo());
         if let Some(frames) = frames {
             render = render.range(..Frame::new(frames));
         }
@@ -702,7 +702,7 @@ fn errors_are_permanent() {
 
     let options = wav(WavSampleFormat::I16);
     let audio = noise::<f32>(stereo(), 1);
-    let render = Render::new(audio.spec()).range(..Frame::new(2));
+    let render = RenderSpec::new(audio.spec()).range(..Frame::new(2));
     let mut exporter = options.create(Cursor::new(Vec::new()), render).unwrap();
     exporter.write(audio.as_planes()).unwrap();
     let error = exporter.finish().unwrap_err();

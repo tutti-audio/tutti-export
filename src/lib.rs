@@ -37,7 +37,7 @@
 //! use std::io::Cursor;
 //!
 //! use tutti_buffers::{ChannelMap, Planes, SignalSpec};
-//! use tutti_export::{ExportOptions, Render, WavOptions, WavSampleFormat};
+//! use tutti_export::{ExportOptions, RenderSpec, WavOptions, WavSampleFormat};
 //! use tutti_units::{Frame, SampleRate, Samples};
 //!
 //! // What is rendered: one channel at 48,000 frames a second.
@@ -49,7 +49,7 @@
 //!     .channels(ChannelMap::STEREO)
 //!     .sample_rate(SampleRate::HZ_44100);
 //! // The effects of this render put out their sound 64 frames late.
-//! let render = Render::new(rendered).latency(Samples::new(64));
+//! let render = RenderSpec::new(rendered).latency(Samples::new(64));
 //!
 //! let file = Cursor::new(Vec::new());
 //! let mut exporter = options.create::<_, f32>(file, render)?;
@@ -171,7 +171,7 @@ mod peak_limiter;
 mod positions;
 mod processor;
 mod processor_options;
-mod render;
+mod render_spec;
 mod resampler;
 mod sample;
 #[cfg(feature = "serde")]
@@ -189,7 +189,7 @@ pub use measurement::{Levels, LoudnessError, Measurement};
 pub use normalization::{Adjustment, Normalization, NormalizationError};
 pub use processor::{ProcessError, Processor};
 pub use processor_options::{ConvertError, ProcessorOptions, SpecError};
-pub use render::Render;
+pub use render_spec::RenderSpec;
 pub use sample::RenderSample;
 pub use tail_trimmer::TailTrimmer;
 /// The channel maps, sample formats and blocks of audio an export takes, re-exported.

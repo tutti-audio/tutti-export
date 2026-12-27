@@ -120,7 +120,7 @@ pub enum FlacSampleFormat {
 ///
 /// use tutti_buffers::AudioBuf;
 /// use tutti_export::tutti_wav::{InfoId, InfoText, Marker, Markers};
-/// use tutti_export::{ExportOptions, Render, WavOptions, WavSampleFormat};
+/// use tutti_export::{ExportOptions, RenderSpec, WavOptions, WavSampleFormat};
 /// use tutti_units::{Frame, SampleRate};
 ///
 /// let title = InfoText { id: InfoId::NAME, text: b"Morning".to_vec() };
@@ -131,7 +131,7 @@ pub enum FlacSampleFormat {
 /// let mut options = ExportOptions::new(format);
 /// options.sample_rate(SampleRate::HZ_96000);
 /// // The file starts at frame 2400 of the audio and has twice the sample rate.
-/// let render = Render::new(audio.spec()).range(Frame::new(2400)..);
+/// let render = RenderSpec::new(audio.spec()).range(Frame::new(2400)..);
 /// let mut exporter = options.create(Cursor::new(Vec::new()), render)?;
 /// exporter.write(audio.as_planes())?;
 /// let (file, _) = exporter.finish()?;
@@ -451,7 +451,7 @@ impl WavOptions {
     /// Sets the markers, instead of any previous ones. A marker names a position or a region.
     ///
     /// The positions are frames of the audio to export, without its latency, as those of
-    /// [`Render::range`](crate::Render::range). They become the positions in the
+    /// [`RenderSpec::range`](crate::RenderSpec::range). They become the positions in the
     /// file, and are rounded up to whole frames.
     ///
     /// Markers outside the file are left out, but one at its end is not. A region is limited to its
@@ -548,7 +548,7 @@ impl AiffOptions {
     /// Sets the markers, instead of any previous ones. A marker names a position.
     ///
     /// The positions are frames of the audio to export, without its latency, as those of
-    /// [`Render::range`](crate::Render::range). They become the positions in the
+    /// [`RenderSpec::range`](crate::RenderSpec::range). They become the positions in the
     /// file, and are rounded up to whole frames.
     ///
     /// Markers outside the file are left out, but one at its end is not.

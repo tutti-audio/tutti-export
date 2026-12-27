@@ -12,14 +12,14 @@ use crate::file_writer::FileWriter;
 use crate::normalization::MAX_GAIN;
 use crate::output::Output;
 use crate::peak_limiter::PeakLimiter;
-use crate::{ExportError, Exporter, Format, ProcessorOptions, Render, RenderSample, Report};
+use crate::{ExportError, Exporter, Format, ProcessorOptions, RenderSample, RenderSpec, Report};
 
 /// The settings of an export: the file format, and how the audio is converted on the way.
 ///
 /// Start here to write a file. Make the options for a format, change what you need, and then call
 /// [`export`](Self::export) for a whole buffer or [`create`](Self::create) for blocks. One set of
 /// options can be used for many files. What belongs to one render, its latency and the part that
-/// goes into the file, is in a [`Render`].
+/// goes into the file, is in a [`RenderSpec`].
 ///
 /// The options of each [`Format`] also set the metadata of the file, such as its title and markers.
 ///
@@ -46,26 +46,20 @@ use crate::{ExportError, Exporter, Format, ProcessorOptions, Render, RenderSampl
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct ExportOptions {
     format: Format,
-    // Required: left out, as in settings that an older version saved, they would read as those of
-    // the input.
-    #[cfg_attr(
-        feature = "serde",
-        serde(deserialize_with = "serde::Deserialize::deserialize")
-    )]
     channels: Option<ChannelMap>,
-    #[cfg_attr(
-        feature = "serde",
-        serde(deserialize_with = "serde::Deserialize::deserialize")
-    )]
     sample_rate: Option<SampleRate>,
     gain: Db,
     max_true_peak: Option<Db>,
     fade_in: Option<Fade>,
     fade_out: Option<Fade>,
-    // Required: left out, it would read as no dither, which is not what `new` sets.
+    // Required: left out, it would read as no dither, which is not what `new` sets. So no dither is
+    // saved by name: a format such as TOML leaves a `None` out.
     #[cfg_attr(
         feature = "serde",
-        serde(deserialize_with = "serde::Deserialize::deserialize")
+        serde(
+            serialize_with = "crate::saved::serialize_dither",
+            deserialize_with = "crate::saved::deserialize_dither"
+        )
     )]
     dither: Option<DitherShape>,
     seed: u64,
@@ -339,8 +333,8 @@ impl ExportOptions {
     }
 
     /// Creates an exporter that writes to `writer`, for the audio of `render`: a
-    /// [`SignalSpec`](tutti_buffers::SignalSpec), or a [`Render`] that also has its latency and the
-    /// part that goes into the file.
+    /// [`SignalSpec`](tutti_buffers::SignalSpec), or a [`RenderSpec`] that also has its latency and
+    /// the part that goes into the file.
     ///
     /// It writes the initial header of the file at once. An Ogg Vorbis file has none, and is only
     /// written later. `writer` must be empty, such as a file from
@@ -378,7 +372,7 @@ impl ExportOptions {
     pub fn create<W: Write + Seek, F: RenderSample>(
         &self,
         writer: W,
-        render: impl Into<Render>,
+        render: impl Into<RenderSpec>,
     ) -> Result<Exporter<W, F>, ExportError> {
         let render = render.into();
         if self.gain.get().is_nan() || self.gain.get() > MAX_GAIN {

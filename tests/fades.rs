@@ -5,7 +5,7 @@ use std::ops::RangeBounds;
 
 use tutti_buffers::{AudioBuf, ChannelCount, ChannelMap, Interleaved, Origin, Planes, SignalSpec};
 use tutti_export::{
-    ExportError, ExportOptions, FadeLaw, Render, Report, WavOptions, WavSampleFormat, tutti_wav,
+    ExportError, ExportOptions, FadeLaw, RenderSpec, Report, WavOptions, WavSampleFormat, tutti_wav,
 };
 use tutti_units::{Frame, SampleRate, Samples};
 
@@ -37,7 +37,7 @@ fn export_range(
     audio: &AudioBuf<f32>,
     range: impl RangeBounds<Frame>,
 ) -> Result<(Cursor<Vec<u8>>, Report), ExportError> {
-    let render = Render::new(audio.spec()).range(range);
+    let render = RenderSpec::new(audio.spec()).range(range);
     let mut exporter = options.create(Cursor::new(Vec::new()), render)?;
     exporter.write(audio.as_planes())?;
     exporter.finish()

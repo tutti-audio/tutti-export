@@ -13,17 +13,18 @@ fn time(count: u32) -> Seconds {
 }
 
 /// A trimmer that ends when the sound is quieter than `below`, or after `max_frames`.
-fn until_quiet(spec: SignalSpec, below: Db, max_frames: u32) -> TailTrimmer<f32> {
+fn until_quiet(spec: SignalSpec, below: Db, max_silence: u32, max_length: u32) -> TailTrimmer<f32> {
     let tail = ExportTail::UntilQuiet {
         below,
-        max_length: time(max_frames),
+        max_silence: time(max_silence),
+        max_length: time(max_length),
     };
     TailTrimmer::new(spec, tail)
 }
 
 /// A tail at -60 dB, an amplitude of 0.001, that ends after 100 quiet frames or 1000 in all.
 fn short(spec: SignalSpec) -> TailTrimmer<f32> {
-    until_quiet(spec, Db::new(-60.0), 1000).max_silence(Samples::new(100))
+    until_quiet(spec, Db::new(-60.0), 100, 1000)
 }
 
 /// Passes one channel in blocks, and returns the frames of the file and the number of blocks used.
@@ -90,7 +91,7 @@ fn a_tail_that_stays_loud_ends_at_its_maximum() {
         );
         assert_eq!(run(short(MONO), &audio, block).0, audio[..951]);
     }
-    assert!(until_quiet(MONO, Db::new(-60.0), 0).is_finished());
+    assert!(until_quiet(MONO, Db::new(-60.0), 100, 0).is_finished());
 }
 
 /// A frame is loud if one channel is, and all channels are returned.
@@ -113,7 +114,7 @@ fn each_channel_counts() {
 #[test]
 fn the_threshold_is_quiet() {
     let run_at = |threshold: Db, level: f32| {
-        let tail = until_quiet(MONO, threshold, 48_000).max_silence(Samples::new(100));
+        let tail = until_quiet(MONO, threshold, 100, 48_000);
         let mut audio = vec![0.0; 200];
         audio[20] = level;
         run(tail, &audio, 200).0.len()
@@ -126,9 +127,10 @@ fn the_threshold_is_quiet() {
 }
 
 #[test]
-fn the_silence_is_2_seconds_by_default() {
+fn defaults_are_2_and_30_seconds() {
     let blocks_until_end = |level: f32| {
-        let mut tail = until_quiet(MONO, Db::new(-60.0), 30 * 48_000);
+        let tail = ExportTail::until_quiet(Db::new(-60.0));
+        let mut tail = TailTrimmer::new(MONO, tail);
         let mut blocks = 0;
         while !tail.is_finished() {
             tail.process(Planes::mono(&[level; 480])).unwrap();
@@ -168,9 +170,7 @@ fn a_finished_tail_stays_finished() {
     silent.process(Planes::mono(&[0.0; 100])).unwrap();
     let mut long = short(MONO);
     long.process(Planes::mono(&[0.5; 1000])).unwrap();
-    // Allowing a longer silence does not start a tail again.
-    for tail in [silent, long] {
-        let mut tail = tail.max_silence(Samples::new(5000));
+    for mut tail in [silent, long] {
         assert!(tail.is_finished());
         let after = tail.process(Planes::mono(&[0.5; 10])).unwrap();
         assert_eq!(after.frames(), Samples::ZERO);
@@ -197,7 +197,7 @@ fn kept_frames_have_all_channels() {
 #[test]
 fn no_silence_is_the_same_as_one_frame() {
     for max_silence in [0, 1] {
-        let tail = short(MONO).max_silence(Samples::new(max_silence));
+        let tail = until_quiet(MONO, Db::new(-60.0), max_silence, 1000);
         assert!(!tail.is_finished());
         assert_eq!(run(tail, &[0.5, 0.5, 0.0, 0.5], 4).0, [0.5, 0.5]);
     }
@@ -243,4 +243,59 @@ fn a_length_does_not_read_the_samples() {
         trimmer.process(stereo.as_planes()),
         Err(ProcessError::ChannelCountMismatch { .. })
     ));
+}
+
+#[test]
+fn an_infinite_time_is_no_limit() {
+    let audio = frames(2000, &[0, 1500]);
+    let forever = Seconds::new(f64::INFINITY);
+    // Longer than the audio in every way.
+    let tail = ExportTail::Length(forever);
+    let mut trimmer = TailTrimmer::new(MONO, tail);
+    let returned = trimmer.process(Planes::mono(&audio)).unwrap();
+    assert_eq!(returned.frames(), Samples::new(2000));
+    assert!(!trimmer.is_finished());
+
+    let tail = ExportTail::UntilQuiet {
+        below: Db::new(-60.0),
+        max_silence: forever,
+        max_length: forever,
+    };
+    let mut trimmer = TailTrimmer::new(MONO, tail);
+    let returned = trimmer.process(Planes::mono(&audio)).unwrap();
+    assert_eq!(returned.frames(), Samples::new(1501));
+    assert!(!trimmer.is_finished());
+}
+
+#[test]
+fn a_time_that_is_negative_or_not_a_number_is_zero() {
+    for seconds in [-1.0, f64::NEG_INFINITY, f64::NAN] {
+        let time = Seconds::new(seconds);
+        let tail = TailTrimmer::<f32>::new(MONO, ExportTail::Length(time));
+        assert!(tail.is_finished(), "{seconds}");
+        let tail = ExportTail::UntilQuiet {
+            below: Db::new(-60.0),
+            max_silence: Seconds::new(1.0),
+            max_length: time,
+        };
+        assert!(
+            TailTrimmer::<f32>::new(MONO, tail).is_finished(),
+            "{seconds}"
+        );
+        // As a silence it is one frame.
+        let tail = ExportTail::UntilQuiet {
+            below: Db::new(-60.0),
+            max_silence: time,
+            max_length: Seconds::new(1.0),
+        };
+        let trimmer = TailTrimmer::new(MONO, tail);
+        assert_eq!(run(trimmer, &[0.5, 0.0, 0.5], 3).0, [0.5], "{seconds}");
+    }
+}
+
+#[test]
+fn a_level_that_is_not_a_number_is_negative_infinity() {
+    let trimmer = until_quiet(MONO, Db::new(f64::NAN), 2, 10);
+    let audio = [f32::MIN_POSITIVE, 0.0, 0.0, 0.5];
+    assert_eq!(run(trimmer, &audio, 4).0, [f32::MIN_POSITIVE]);
 }

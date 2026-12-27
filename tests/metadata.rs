@@ -6,8 +6,8 @@ use std::ops::{Range, RangeBounds};
 use tutti_buffers::{AudioBuf, Planes};
 use tutti_export::{
     AiffOptions, AiffSampleFormat, ExportError, ExportOptions, FlacOptions, FlacSampleFormat,
-    Format, Mp3Options, ProcessError, Render, Report, VorbisOptions, WavOptions, WavSampleFormat,
-    tutti_aiff, tutti_flac, tutti_mp3, tutti_vorbis, tutti_wav,
+    Format, Mp3Options, ProcessError, RenderSpec, Report, VorbisOptions, WavOptions,
+    WavSampleFormat, tutti_aiff, tutti_flac, tutti_mp3, tutti_vorbis, tutti_wav,
 };
 use tutti_units::{Cents, Frame, SampleRate, Samples};
 
@@ -33,7 +33,7 @@ fn export(options: &ExportOptions) -> Vec<u8> {
 /// Exports the frames of `range` of 1000 frames after a latency of 7.
 fn export_after_latency(options: &ExportOptions, range: impl RangeBounds<Frame>) -> Vec<u8> {
     let audio = AudioBuf::from_mono(RATE, &[0.1f32; 1007]);
-    let render = Render::new(audio.spec())
+    let render = RenderSpec::new(audio.spec())
         .latency(Samples::new(7))
         .range(range);
     let mut exporter = options.create(Cursor::new(Vec::new()), render).unwrap();
@@ -48,7 +48,7 @@ fn export_range(
     audio: &AudioBuf<f32>,
     range: impl RangeBounds<Frame>,
 ) -> Result<(Cursor<Vec<u8>>, Report), ExportError> {
-    let render = Render::new(audio.spec()).range(range);
+    let render = RenderSpec::new(audio.spec()).range(range);
     let mut exporter = options.create(Cursor::new(Vec::new()), render)?;
     exporter.write(audio.as_planes())?;
     exporter.finish()
@@ -413,7 +413,7 @@ fn metadata_counts_for_the_size() {
     let header = |options: WavOptions| {
         let mut file = Cursor::new(Vec::new());
         let options = ExportOptions::new(options);
-        let render = Render::new(spec).range(Frame::ZERO..Frame::new(max.get() as u64));
+        let render = RenderSpec::new(spec).range(Frame::ZERO..Frame::new(max.get() as u64));
         let mut exporter = options.create::<_, f32>(&mut file, render)?;
         exporter.write(Planes::mono(&[0.0; 10]))?;
         drop(exporter);

@@ -113,13 +113,13 @@ pub struct Report {
 ///
 /// use tutti_buffers::AudioBuf;
 /// use tutti_export::{
-///     ExportError, ExportOptions, ProcessError, Render, WavOptions, WavSampleFormat,
+///     ExportError, ExportOptions, ProcessError, RenderSpec, WavOptions, WavSampleFormat,
 /// };
 /// use tutti_units::{Frame, SampleRate};
 ///
 /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 100]);
 /// let options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
-/// let render = Render::new(audio.spec()).range(..Frame::new(200));
+/// let render = RenderSpec::new(audio.spec()).range(..Frame::new(200));
 /// let mut exporter = options.create(Cursor::new(Vec::new()), render)?;
 /// exporter.write(audio.as_planes())?;
 /// let error = exporter.finish().unwrap_err();

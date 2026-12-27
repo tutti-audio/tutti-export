@@ -20,11 +20,11 @@ use tutti_units::{Frame, Samples};
 /// use std::io::Cursor;
 ///
 /// use tutti_buffers::{ChannelMap, Planes, SignalSpec};
-/// use tutti_export::{ExportOptions, Render, WavOptions, WavSampleFormat};
+/// use tutti_export::{ExportOptions, RenderSpec, WavOptions, WavSampleFormat};
 /// use tutti_units::{Frame, SampleRate, Samples};
 ///
 /// let spec = SignalSpec::new(ChannelMap::MONO, SampleRate::HZ_48000);
-/// let render = Render::new(spec)
+/// let render = RenderSpec::new(spec)
 ///     .latency(Samples::new(3))
 ///     .range(..Frame::new(2));
 /// let options = ExportOptions::new(WavOptions::new(WavSampleFormat::F32));
@@ -37,13 +37,13 @@ use tutti_units::{Frame, Samples};
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[must_use = "a render does nothing until an exporter is made for it"]
-pub struct Render {
+pub struct RenderSpec {
     pub(crate) spec: SignalSpec,
     pub(crate) latency: Samples,
     pub(crate) range: (Bound<Frame>, Bound<Frame>),
 }
 
-impl Render {
+impl RenderSpec {
     /// Creates a render with the channels and sample rate of `spec`, without latency, all of which
     /// goes into the file.
     pub fn new(spec: SignalSpec) -> Self {
@@ -57,7 +57,7 @@ impl Render {
     /// Sets the number of frames to remove from the start of the audio, as
     /// [`ProcessorOptions::latency`](crate::ProcessorOptions::latency) does.
     ///
-    /// See [`Render`] for an example.
+    /// See [`RenderSpec`] for an example.
     pub fn latency(mut self, latency: Samples) -> Self {
         self.latency = latency;
         self
@@ -84,11 +84,11 @@ impl Render {
     /// use std::io::Cursor;
     ///
     /// use tutti_buffers::AudioBuf;
-    /// use tutti_export::{ExportOptions, Render, WavOptions, WavSampleFormat};
+    /// use tutti_export::{ExportOptions, RenderSpec, WavOptions, WavSampleFormat};
     /// use tutti_units::{Frame, SampleRate};
     ///
     /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &vec![0.5f32; 3 * 48_000]);
-    /// let render = Render::new(audio.spec()).range(Frame::new(48_000)..Frame::new(96_000));
+    /// let render = RenderSpec::new(audio.spec()).range(Frame::new(48_000)..Frame::new(96_000));
     /// let options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
     /// let mut exporter = options.create(Cursor::new(Vec::new()), render)?;
     /// exporter.write(audio.as_planes())?;
@@ -102,7 +102,7 @@ impl Render {
     }
 }
 
-impl From<SignalSpec> for Render {
+impl From<SignalSpec> for RenderSpec {
     fn from(spec: SignalSpec) -> Self {
         Self::new(spec)
     }

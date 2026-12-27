@@ -16,6 +16,24 @@ use tutti_export::{
 };
 use tutti_units::{Db, Frame, SampleRate, Samples, Seconds};
 
+/// TOML has only tables at the top, so a value is saved as a field, as in the settings of an app.
+#[derive(Debug, PartialEq, Serialize, serde::Deserialize)]
+struct Settings<T> {
+    value: T,
+}
+
+/// Saves `value` as TOML and as JSON, and reads both back.
+fn reads_back<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T) {
+    let settings = Settings { value };
+    let toml = toml::to_string(&settings).unwrap();
+    let read: Settings<T> = toml::from_str(&toml).unwrap_or_else(|error| panic!("{toml}{error}"));
+    assert_eq!(read, settings, "{toml}");
+    let json = serde_json::to_string(&settings).unwrap();
+    let read: Settings<T> =
+        serde_json::from_str(&json).unwrap_or_else(|error| panic!("{json}: {error}"));
+    assert_eq!(read, settings, "{json}");
+}
+
 fn saves_as<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T, json: &str) {
     assert_eq!(serde_json::to_string(&value).unwrap(), json);
     assert_eq!(serde_json::from_str::<T>(json).unwrap(), value);
@@ -71,9 +89,10 @@ fn settings_save_by_name_and_read_back() {
     saves_as(
         ExportTail::UntilQuiet {
             below: Db::new(-90.0),
+            max_silence: Seconds::new(2.0),
             max_length: Seconds::new(1.5),
         },
-        r#"{"UntilQuiet":{"below":-90.0,"max_length":1.5}}"#,
+        r#"{"UntilQuiet":{"below":-90.0,"max_silence":2.0,"max_length":1.5}}"#,
     );
     saves_as(ExportTail::Length(Seconds::new(2.0)), r#"{"Length":2.0}"#);
     saves_as(
@@ -112,14 +131,7 @@ fn settings_with_a_default_read_an_empty_map_as_it() {
 fn a_setting_without_a_default_is_required() {
     let options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
     let whole = serde_json::to_value(&options).unwrap();
-    for name in [
-        "format",
-        "channels",
-        "sample_rate",
-        "gain",
-        "dither",
-        "seed",
-    ] {
+    for name in ["format", "gain", "dither", "seed"] {
         let mut left_out = whole.clone();
         left_out.as_object_mut().unwrap().remove(name);
         let read = serde_json::from_value::<ExportOptions>(left_out);
@@ -211,4 +223,106 @@ fn settings_with_metadata_are_refused_by_its_kind() {
             "{kind}: {error}"
         );
     }
+}
+
+/// Every type of setting, with each `None` it can have, and with values that are set.
+#[test]
+fn every_setting_reads_back_from_toml_and_json() {
+    use WavSampleFormat::{F32, F64, I16, I24, I32, U8};
+    for format in [U8, I16, I24, I32, F32, F64] {
+        reads_back(format);
+    }
+    reads_back(AiffSampleFormat::I8);
+    reads_back(FlacSampleFormat::I24);
+    let wav = WavOptions::new(I16);
+    let aiff = AiffOptions::new(AiffSampleFormat::I16);
+    let flac = FlacOptions::new(FlacSampleFormat::I16);
+    let vorbis = VorbisOptions::new().quality(Quality::new(0.5).unwrap());
+    let mp3 = Mp3Options::new();
+    reads_back(wav.clone());
+    reads_back(aiff.clone());
+    reads_back(flac.clone().compression_level(CompressionLevel::Best));
+    reads_back(vorbis.clone());
+    reads_back(mp3.clone());
+    reads_back(mp3.clone().bit_rate(BitRate::Constant(192_000)));
+    for format in [
+        Format::from(wav.clone()),
+        aiff.into(),
+        flac.into(),
+        vorbis.into(),
+        mp3.into(),
+    ] {
+        reads_back(format.clone());
+        reads_back(ExportOptions::new(format));
+    }
+
+    // `channels`, `sample_rate`, `max_true_peak` and the fades are `None` at first.
+    let mut options = ExportOptions::new(wav);
+    options.dither(None);
+    reads_back(options.clone());
+    options
+        .channels(ChannelMap::STEREO)
+        .sample_rate(SampleRate::HZ_44100)
+        .gain(Db::new(-3.0))
+        .max_true_peak(Db::new(-1.0))
+        .fade_in(Samples::new(480), FadeLaw::EqualPower)
+        .fade_out(Samples::new(960), FadeLaw::EqualAmplitude)
+        .dither(DitherShape::Rectangular)
+        .dither_seed(5);
+    reads_back(options);
+
+    let mut processor = ProcessorOptions::new();
+    reads_back(processor.clone());
+    processor
+        .channels(ChannelMap::MONO)
+        .sample_rate(SampleRate::HZ_44100)
+        .latency(Samples::new(7))
+        .range(Frame::new(10)..Frame::new(20));
+    reads_back(processor);
+
+    reads_back(Normalization::new(Db::new(-1.0)));
+    reads_back(Normalization::new(Db::new(-1.0)).loudness(Db::new(-14.0)));
+
+    reads_back(ExportTail::Cut);
+    reads_back(ExportTail::Length(Seconds::new(2.0)));
+    reads_back(ExportTail::until_quiet(Db::new(-90.0)));
+}
+
+#[test]
+fn an_infinite_time_or_level_reads_back() {
+    let forever = Seconds::new(f64::INFINITY);
+    reads_back(ExportTail::Length(forever));
+    reads_back(ExportTail::UntilQuiet {
+        below: Db::new(f64::NEG_INFINITY),
+        max_silence: forever,
+        max_length: forever,
+    });
+}
+
+/// What a time or a level means is what is saved.
+#[test]
+fn a_time_or_level_that_is_no_number_is_saved_as_what_it_means() {
+    let tail = ExportTail::UntilQuiet {
+        below: Db::new(f64::NAN),
+        max_silence: Seconds::new(f64::NAN),
+        max_length: Seconds::new(f64::NEG_INFINITY),
+    };
+    let meant = ExportTail::UntilQuiet {
+        below: Db::new(f64::NEG_INFINITY),
+        max_silence: Seconds::new(0.0),
+        max_length: Seconds::new(0.0),
+    };
+    let json = serde_json::to_string(&tail).unwrap();
+    assert_eq!(serde_json::from_str::<ExportTail>(&json).unwrap(), meant);
+    let toml = toml::to_string(&Settings { value: tail }).unwrap();
+    let read: Settings<ExportTail> = toml::from_str(&toml).unwrap();
+    assert_eq!(read.value, meant);
+}
+
+#[test]
+fn no_dither_is_saved_by_name() {
+    let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
+    options.dither(None);
+    let json = serde_json::to_value(&options).unwrap();
+    assert_eq!(json["dither"], "Off");
 }

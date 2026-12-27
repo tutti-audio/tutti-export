@@ -1,8 +1,42 @@
-//! What saving settings refuses: the metadata, which belongs to one file, while saved settings
-//! are used for many.
+//! What saving settings does beyond the derives. It refuses the metadata, which belongs to one
+//! file, while saved settings are used for many, and it names the setting of no dither.
 
-use serde::ser::{Error, Serializer};
+use serde::de::{Deserialize, Deserializer};
+use serde::ser::{Error, Serialize, Serializer};
 use tutti_aiff::TextChunks;
+use tutti_dsp_quantization::DitherShape;
+
+/// The name of no dither.
+#[derive(serde::Serialize, serde::Deserialize)]
+enum NoDither {
+    Off,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(untagged)]
+enum SavedDither {
+    Off(NoDither),
+    Shape(DitherShape),
+}
+
+pub(crate) fn serialize_dither<S: Serializer>(
+    dither: &Option<DitherShape>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match dither {
+        Some(shape) => shape.serialize(serializer),
+        None => NoDither::Off.serialize(serializer),
+    }
+}
+
+pub(crate) fn deserialize_dither<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<DitherShape>, D::Error> {
+    Ok(match SavedDither::deserialize(deserializer)? {
+        SavedDither::Off(_) => None,
+        SavedDither::Shape(shape) => Some(shape),
+    })
+}
 
 fn refuse<S: Serializer>(kind: &str) -> Result<S::Ok, S::Error> {
     Err(S::Error::custom(format_args!(
