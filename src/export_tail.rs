@@ -17,7 +17,8 @@ const DEFAULT_MAX_LENGTH: Seconds = Seconds::new(30.0);
 /// a number is zero.
 ///
 /// With the `serde` feature it can be saved. A format without infinite numbers, such as JSON, has
-/// `null` for an infinite time or level.
+/// `null` for an infinite time, or a level of negative infinity. A level of positive infinity is an
+/// error to save.
 ///
 /// # Examples
 ///
@@ -139,14 +140,19 @@ fn serialize_time<S: serde::Serializer>(time: &Seconds, serializer: S) -> Result
 fn deserialize_time<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Seconds, D::Error> {
-    let seconds = <Option<f64> as serde::Deserialize>::deserialize(deserializer)?;
-    Ok(Seconds::new(seconds.unwrap_or(f64::INFINITY)))
+    deserialize_number(deserializer, f64::INFINITY).map(Seconds::new)
 }
 
-/// As [`serialize_time`], for a level: one that is not a number is negative infinity.
+/// As [`serialize_time`], for a level: one that is not a number is negative infinity. Positive
+/// infinity is an error, as JSON would write it as the `null` of negative infinity.
 #[cfg(feature = "serde")]
 fn serialize_level<S: serde::Serializer>(level: &Db, serializer: S) -> Result<S::Ok, S::Error> {
     let decibels = level.get();
+    if decibels == f64::INFINITY {
+        return Err(serde::ser::Error::custom(
+            "a level of positive infinity cannot be saved",
+        ));
+    }
     serializer.serialize_f64(if decibels.is_nan() {
         f64::NEG_INFINITY
     } else {
@@ -156,6 +162,50 @@ fn serialize_level<S: serde::Serializer>(level: &Db, serializer: S) -> Result<S:
 
 #[cfg(feature = "serde")]
 fn deserialize_level<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Db, D::Error> {
-    let decibels = <Option<f64> as serde::Deserialize>::deserialize(deserializer)?;
-    Ok(Db::new(decibels.unwrap_or(f64::NEG_INFINITY)))
+    deserialize_number(deserializer, f64::NEG_INFINITY).map(Db::new)
+}
+
+/// Reads a number, or `infinity` where a format such as JSON has `null` for it.
+///
+/// A binary format does not say what comes next, so it is asked for a float.
+#[cfg(feature = "serde")]
+fn deserialize_number<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    infinity: f64,
+) -> Result<f64, D::Error> {
+    if deserializer.is_human_readable() {
+        deserializer.deserialize_any(NumberVisitor { infinity })
+    } else {
+        <f64 as serde::Deserialize>::deserialize(deserializer)
+    }
+}
+
+#[cfg(feature = "serde")]
+struct NumberVisitor {
+    infinity: f64,
+}
+
+#[cfg(feature = "serde")]
+impl serde::de::Visitor<'_> for NumberVisitor {
+    type Value = f64;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a number or null")
+    }
+
+    fn visit_f64<E>(self, number: f64) -> Result<f64, E> {
+        Ok(number)
+    }
+
+    fn visit_i64<E>(self, number: i64) -> Result<f64, E> {
+        Ok(number as f64)
+    }
+
+    fn visit_u64<E>(self, number: u64) -> Result<f64, E> {
+        Ok(number as f64)
+    }
+
+    fn visit_unit<E>(self) -> Result<f64, E> {
+        Ok(self.infinity)
+    }
 }

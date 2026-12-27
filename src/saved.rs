@@ -6,35 +6,42 @@ use serde::ser::{Error, Serialize, Serializer};
 use tutti_aiff::TextChunks;
 use tutti_dsp_quantization::DitherShape;
 
-/// The name of no dither.
+/// The setting of the dither as it is saved. No dither has a name of its own, as a format such as
+/// TOML leaves a `None` out.
+///
+/// One plain enum is written and read, so that the number of a variant in a binary format means one
+/// thing.
 #[derive(serde::Serialize, serde::Deserialize)]
-enum NoDither {
-    Off,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(untagged)]
 enum SavedDither {
-    Off(NoDither),
-    Shape(DitherShape),
+    Off,
+    Rectangular,
+    Triangular,
+    HighPassTriangular,
 }
 
 pub(crate) fn serialize_dither<S: Serializer>(
     dither: &Option<DitherShape>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    match dither {
-        Some(shape) => shape.serialize(serializer),
-        None => NoDither::Off.serialize(serializer),
-    }
+    let saved = match dither {
+        None => SavedDither::Off,
+        Some(DitherShape::Rectangular) => SavedDither::Rectangular,
+        Some(DitherShape::Triangular) => SavedDither::Triangular,
+        Some(DitherShape::HighPassTriangular) => SavedDither::HighPassTriangular,
+        // A shape that a later version of the dependency adds.
+        Some(_) => return Err(S::Error::custom("this dither shape cannot be saved")),
+    };
+    saved.serialize(serializer)
 }
 
 pub(crate) fn deserialize_dither<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<DitherShape>, D::Error> {
     Ok(match SavedDither::deserialize(deserializer)? {
-        SavedDither::Off(_) => None,
-        SavedDither::Shape(shape) => Some(shape),
+        SavedDither::Off => None,
+        SavedDither::Rectangular => Some(DitherShape::Rectangular),
+        SavedDither::Triangular => Some(DitherShape::Triangular),
+        SavedDither::HighPassTriangular => Some(DitherShape::HighPassTriangular),
     })
 }
 

@@ -22,7 +22,7 @@ struct Settings<T> {
     value: T,
 }
 
-/// Saves `value` as TOML and as JSON, and reads both back.
+/// Saves `value` as TOML, JSON, RON and a binary format, and reads each back.
 fn reads_back<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T) {
     let settings = Settings { value };
     let toml = toml::to_string(&settings).unwrap();
@@ -32,6 +32,14 @@ fn reads_back<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T) {
     let read: Settings<T> =
         serde_json::from_str(&json).unwrap_or_else(|error| panic!("{json}: {error}"));
     assert_eq!(read, settings, "{json}");
+    // RON has no table at the top to need.
+    let ron = ron::to_string(&settings.value).unwrap();
+    let read: T = ron::from_str(&ron).unwrap_or_else(|error| panic!("{ron}: {error}"));
+    assert_eq!(read, settings.value, "{ron}");
+    let bytes = postcard::to_stdvec(&settings).unwrap();
+    let read: Settings<T> =
+        postcard::from_bytes(&bytes).unwrap_or_else(|error| panic!("{settings:?}: {error}"));
+    assert_eq!(read, settings, "{bytes:?}");
 }
 
 fn saves_as<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T, json: &str) {
@@ -227,7 +235,7 @@ fn settings_with_metadata_are_refused_by_its_kind() {
 
 /// Every type of setting, with each `None` it can have, and with values that are set.
 #[test]
-fn every_setting_reads_back_from_toml_and_json() {
+fn every_setting_reads_back_from_every_format() {
     use WavSampleFormat::{F32, F64, I16, I24, I32, U8};
     for format in [U8, I16, I24, I32, F32, F64] {
         reads_back(format);
@@ -269,7 +277,11 @@ fn every_setting_reads_back_from_toml_and_json() {
         .fade_out(Samples::new(960), FadeLaw::EqualAmplitude)
         .dither(DitherShape::Rectangular)
         .dither_seed(5);
-    reads_back(options);
+    reads_back(options.clone());
+    for shape in [DitherShape::Triangular, DitherShape::HighPassTriangular] {
+        options.dither(shape);
+        reads_back(options.clone());
+    }
 
     let mut processor = ProcessorOptions::new();
     reads_back(processor.clone());
@@ -325,4 +337,25 @@ fn no_dither_is_saved_by_name() {
     options.dither(None);
     let json = serde_json::to_value(&options).unwrap();
     assert_eq!(json["dither"], "Off");
+}
+
+/// A number written without a point, as by hand, is a time or a level too.
+#[test]
+fn whole_numbers_are_times_and_levels() {
+    let tail = ExportTail::UntilQuiet {
+        below: Db::new(-90.0),
+        max_silence: Seconds::new(2.0),
+        max_length: Seconds::new(30.0),
+    };
+    let json = r#"{"UntilQuiet":{"below":-90,"max_silence":2,"max_length":30}}"#;
+    assert_eq!(serde_json::from_str::<ExportTail>(json).unwrap(), tail);
+    let ron = "UntilQuiet(below:-90,max_silence:2,max_length:30)";
+    assert_eq!(ron::from_str::<ExportTail>(ron).unwrap(), tail);
+}
+
+#[test]
+fn a_level_of_positive_infinity_is_not_saved() {
+    let tail = ExportTail::until_quiet(Db::new(f64::INFINITY));
+    assert!(serde_json::to_string(&tail).is_err());
+    assert!(ron::to_string(&tail).is_err());
 }
