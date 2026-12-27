@@ -37,7 +37,7 @@
 //! use std::io::Cursor;
 //!
 //! use tutti_buffers::{ChannelMap, Planes, SignalSpec};
-//! use tutti_export::{ExportOptions, WavOptions, WavSampleFormat};
+//! use tutti_export::{ExportOptions, RenderSpec, WavOptions, WavSampleFormat};
 //! use tutti_units::{Frame, SampleRate, Samples};
 //!
 //! // What is rendered: one channel at 48,000 frames a second.
@@ -47,12 +47,12 @@
 //! let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::I24));
 //! options
 //!     .channels(ChannelMap::STEREO)
-//!     .sample_rate(SampleRate::HZ_44100)
-//!     // The effects of this render put out their sound 64 frames late.
-//!     .latency(Samples::new(64));
+//!     .sample_rate(SampleRate::HZ_44100);
+//! // The effects of this render put out their sound 64 frames late.
+//! let render = RenderSpec::new(rendered).latency(Samples::new(64));
 //!
 //! let file = Cursor::new(Vec::new());
-//! let mut exporter = options.create::<_, f32>(file, rendered)?;
+//! let mut exporter = options.create::<_, f32>(file, render)?;
 //! for _ in 0..10 {
 //!     let block = [0.5; 512]; // the next block of the render
 //!     exporter.write(Planes::mono(&block))?;
@@ -76,8 +76,9 @@
 //! **To make files equally loud**, measure the audio with [`Levels`] or a [`Measurement`], and ask
 //! a [`Normalization`] for the gain.
 //!
-//! **To keep the sound that rings on after a song**, such as that of a reverb, pass the blocks
-//! after the song to a [`Tail`], which finds where it ends.
+//! **To keep the sound that rings on after a song**, such as that of a reverb, say with an
+//! [`ExportTail`] how much of it the file gets, and pass the blocks after the song to a
+//! [`TailTrimmer`].
 //!
 //! **To convert audio without writing a file**, for another encoder for example, use
 //! [`ProcessorOptions`] and [`Processor`].
@@ -135,8 +136,9 @@
 //!
 //! # Saving settings
 //!
-//! With the `serde` feature, [`ExportOptions`], [`Format`], the settings of each format, the sample
-//! formats, [`ProcessorOptions`] and [`Normalization`] implement `Serialize` and `Deserialize`.
+//! With the `serde` feature, [`ExportOptions`], [`ExportTail`], [`Format`], the settings of each
+//! format, the sample formats, [`ProcessorOptions`] and [`Normalization`] implement `Serialize` and
+//! `Deserialize`.
 //!
 //! Metadata belongs to one file. So saving settings that carry markers, an instrument, a broadcast
 //! extension, texts, comment fields, pictures or ID3v2 frames is an error that names what they
@@ -157,6 +159,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 mod export_options;
+mod export_tail;
 mod exporter;
 mod fades;
 mod file_writer;
@@ -168,13 +171,15 @@ mod peak_limiter;
 mod positions;
 mod processor;
 mod processor_options;
+mod render_spec;
 mod resampler;
 mod sample;
 #[cfg(feature = "serde")]
 mod saved;
-mod tail;
+mod tail_trimmer;
 
 pub use export_options::ExportOptions;
+pub use export_tail::ExportTail;
 pub use exporter::{ExportError, Exporter, Report};
 pub use format::{
     AiffOptions, AiffSampleFormat, FlacOptions, FlacSampleFormat, Format, Mp3Options,
@@ -184,8 +189,9 @@ pub use measurement::{Levels, LoudnessError, Measurement};
 pub use normalization::{Adjustment, Normalization, NormalizationError};
 pub use processor::{ProcessError, Processor};
 pub use processor_options::{ConvertError, ProcessorOptions, SpecError};
+pub use render_spec::RenderSpec;
 pub use sample::RenderSample;
-pub use tail::Tail;
+pub use tail_trimmer::TailTrimmer;
 /// The channel maps, sample formats and blocks of audio an export takes, re-exported.
 #[doc(no_inline)]
 pub use tutti_buffers;

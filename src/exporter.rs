@@ -3,7 +3,7 @@
 use std::fmt;
 use std::io::{self, Seek, Write};
 
-use tutti_buffers::{Planes, SignalSpec};
+use tutti_buffers::{Interleaved, Planes, PlanesBuf, SignalSpec};
 use tutti_units::{Db, Frame, SampleRate};
 
 use crate::output::Output;
@@ -112,17 +112,22 @@ pub struct Report {
 /// use std::io::Cursor;
 ///
 /// use tutti_buffers::AudioBuf;
-/// use tutti_export::{ExportError, ExportOptions, ProcessError, WavOptions, WavSampleFormat};
+/// use tutti_export::{
+///     ExportError, ExportOptions, ProcessError, RenderSpec, WavOptions, WavSampleFormat,
+/// };
 /// use tutti_units::{Frame, SampleRate};
 ///
 /// let audio = AudioBuf::from_mono(SampleRate::HZ_48000, &[0.5f32; 100]);
-/// let mut options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
-/// options.range(..Frame::new(200));
-/// let error = options.export(Cursor::new(Vec::new()), &audio).unwrap_err();
+/// let options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
+/// let render = RenderSpec::new(audio.spec()).range(..Frame::new(200));
+/// let mut exporter = options.create(Cursor::new(Vec::new()), render)?;
+/// exporter.write(audio.as_planes())?;
+/// let error = exporter.finish().unwrap_err();
 /// assert!(matches!(
 ///     error,
 ///     ExportError::Process(ProcessError::TooFewFrames { .. })
 /// ));
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -264,6 +269,40 @@ impl<W: Write + Seek, F: RenderSample> Exporter<W, F> {
         }
         self.has_failed = false;
         Ok(())
+    }
+
+    /// Converts a block of interleaved samples and writes it to the file, as
+    /// [`write`](Self::write) does.
+    ///
+    /// In *interleaved* audio the samples of one frame are next to each other: left, right, left,
+    /// right. Recordings often come like this.
+    ///
+    /// # Errors
+    ///
+    /// Returns the errors of [`write`](Self::write).
+    ///
+    /// # Examples
+    ///
+    /// Two frames of stereo audio:
+    ///
+    /// ```
+    /// use std::io::Cursor;
+    ///
+    /// use tutti_buffers::{ChannelCount, ChannelMap, Interleaved, SignalSpec};
+    /// use tutti_export::{ExportOptions, WavOptions, WavSampleFormat};
+    /// use tutti_units::{Frame, SampleRate};
+    ///
+    /// let spec = SignalSpec::new(ChannelMap::STEREO, SampleRate::HZ_48000);
+    /// let options = ExportOptions::new(WavOptions::new(WavSampleFormat::I16));
+    /// let mut exporter = options.create::<_, f32>(Cursor::new(Vec::new()), spec)?;
+    /// let block = [0.0, 0.5, 0.0, 0.5];
+    /// exporter.write_interleaved(Interleaved::new(&block, ChannelCount::STEREO)?)?;
+    /// let (_, report) = exporter.finish()?;
+    /// assert_eq!(report.output_frames, Frame::new(2));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn write_interleaved(&mut self, block: Interleaved<'_, F>) -> Result<(), ExportError> {
+        self.write(PlanesBuf::from_interleaved(block).as_planes())
     }
 
     /// Writes the rest of the audio and completes the file. Returns the writer and what was
