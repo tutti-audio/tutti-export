@@ -30,6 +30,7 @@ debug_assert_with_mut_call = "warn"
 
 [features]
 # `Serialize` and `Deserialize` of the settings of an export. Off by default.
+# It turns on that of each crate re-exported here.
 serde = [
     "dep:serde",
     "tutti-buffers/serde",
@@ -39,6 +40,7 @@ serde = [
     "tutti-flac/serde",
     "tutti-vorbis/serde",
     "tutti-mp3/serde",
+    "tutti-dsp-spatial/serde",
 ]
 
 [dependencies]

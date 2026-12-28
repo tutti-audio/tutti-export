@@ -949,6 +949,7 @@ version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-dsp?rev=252d688411a5de76ee0277728d3f74afd301e9fe#252d688411a5de76ee0277728d3f74afd301e9fe"
 dependencies = [
  "num-complex",
+ "serde",
  "thiserror",
  "tutti-buffers",
  "tutti-dsp-delay-line",
