@@ -78,7 +78,7 @@ toml = "0.8.23"
 ron = "0.12.1"
 postcard = { version = "1.1.3", features = ["use-std"] }
 # Another resampling of whole files with `rubato`, which has the same rules, for tests.
-tutti-nodes-stream = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "e3986a43df2b09752edbb7110bc5d36011698f48" }
+tutti-nodes-stream = { git = "https://github.com/tutti-audio/tutti-nodes", rev = "7f9704cd9ae3c2d5a54811afe371c87809df8bd3" }
 
 [package.metadata.docs.rs]
 all-features = true
