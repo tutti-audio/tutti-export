@@ -2,6 +2,7 @@
 
 use tutti_units::Db;
 
+use crate::peak_limiter::MAX_LEVEL;
 use crate::{Levels, LoudnessError};
 
 /// The highest gain in decibels. The loudest samples with it are still finite as `f32`.
@@ -103,9 +104,15 @@ pub struct Adjustment {
 /// assert_eq!(result, Err(NormalizationError::TooQuiet));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Copy, Debug, PartialEq, thiserror::Error)]
 #[non_exhaustive]
 pub enum NormalizationError {
+    /// The maximum true peak is more than 200 dB above or below full scale, or not a number.
+    #[error("the maximum true peak of {} dB is not from -200 to 200 dB", .0.get())]
+    InvalidMaxTruePeak(Db),
+    /// The target loudness is more than 200 dB above or below 0 LUFS, or not a number.
+    #[error("the loudness of {} LUFS is not from -200 to 200 LUFS", .0.get())]
+    InvalidLoudness(Db),
     /// The loudness is not known.
     #[error("the loudness is not known")]
     Loudness(#[from] LoudnessError),
@@ -117,6 +124,8 @@ pub enum NormalizationError {
 impl Normalization {
     /// Creates a target where the highest true peak is `max_true_peak`, relative to full scale.
     ///
+    /// It can be from -200 to 200 dB. [`adjustment`](Self::adjustment) refuses others.
+    ///
     /// See [`Normalization`] for an example.
     #[must_use]
     pub fn new(max_true_peak: Db) -> Self {
@@ -127,6 +136,8 @@ impl Normalization {
     }
 
     /// Sets the target loudness in LUFS.
+    ///
+    /// It can be from -200 to 200 LUFS. [`adjustment`](Self::adjustment) refuses others.
     ///
     /// The maximum peak is then only a limit: the gain is lower than for this loudness if the peaks
     /// would exceed it, and [`Adjustment::is_limited_by_peak`] says so.
@@ -142,8 +153,10 @@ impl Normalization {
     ///
     /// # Errors
     ///
-    /// Returns [`NormalizationError::Loudness`] if there is a target loudness, but that of the file
-    /// is not known, or [`NormalizationError::TooQuiet`] if the gain would be more than 200 dB.
+    /// Returns [`NormalizationError::InvalidMaxTruePeak`] or
+    /// [`NormalizationError::InvalidLoudness`] if a target is not from -200 to 200 dB,
+    /// [`NormalizationError::Loudness`] if there is a target loudness, but that of the file is not
+    /// known, or [`NormalizationError::TooQuiet`] if the gain would be more than 200 dB.
     ///
     /// # Examples
     ///
@@ -191,6 +204,14 @@ impl Normalization {
         whole: &Levels,
         files: &[Levels],
     ) -> Result<Adjustment, NormalizationError> {
+        if !is_supported(self.max_true_peak) {
+            return Err(NormalizationError::InvalidMaxTruePeak(self.max_true_peak));
+        }
+        if let Some(loudness) = self.loudness
+            && !is_supported(loudness)
+        {
+            return Err(NormalizationError::InvalidLoudness(loudness));
+        }
         let peak = files
             .iter()
             .map(|levels| levels.true_peak.get())
@@ -200,9 +221,7 @@ impl Normalization {
             None => (max_gain, false),
             Some(loudness) => {
                 let gain = loudness.get() - whole.integrated_loudness?.get();
-                // A maximum that is not a number makes the gain invalid, which is an error of the
-                // export.
-                if gain > max_gain || max_gain.is_nan() {
+                if gain > max_gain {
                     (max_gain, true)
                 } else {
                     (gain, false)
@@ -217,4 +236,9 @@ impl Normalization {
             is_limited_by_peak,
         })
     }
+}
+
+/// Returns whether a target can be `level`, which minus infinity and not a number cannot.
+fn is_supported(level: Db) -> bool {
+    level.get().abs() <= MAX_LEVEL
 }

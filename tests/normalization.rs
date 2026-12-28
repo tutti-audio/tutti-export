@@ -201,12 +201,6 @@ fn gain() {
     assert!(is_limited);
     assert_close(gain(peak.loudness(Db::new(-30.0)), &[stem]).0, -10.0);
 
-    let not_a_number = Db::new(f64::NAN);
-    assert!(gain(peak.loudness(not_a_number), &[]).0.get().is_nan());
-    let invalid = Normalization::new(not_a_number).loudness(Db::new(-14.0));
-    assert!(gain(invalid, &[]).0.get().is_nan());
-    assert!(!gain(Normalization::new(not_a_number), &[]).1);
-
     let silence = levels(&AudioBuf::from_mono(RATE, &[0.0f32; 48_000]));
     assert_eq!(peak.adjustment(&silence), Err(NormalizationError::TooQuiet));
     assert!(peak.adjustment_for_group(&silence, &[mix]).is_ok());
@@ -214,6 +208,30 @@ fn gain() {
         loudness.adjustment_for_group(&silence, &[mix]),
         Err(NormalizationError::Loudness(LoudnessError::TooQuiet))
     );
+}
+
+/// A target of minus infinity would make a silent file, and one that is not a number no gain.
+#[test]
+fn a_target_that_is_no_level_is_refused() {
+    let tone = levels(&sine::<f32>(ChannelMap::STEREO, 1.0, -20.0));
+    let peak = Normalization::new(Db::new(-1.0));
+    for invalid in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 201.0, -201.0] {
+        let target = Normalization::new(Db::new(invalid));
+        for target in [target, target.loudness(Db::new(-14.0))] {
+            let result = target.adjustment(&tone);
+            assert!(
+                matches!(result, Err(NormalizationError::InvalidMaxTruePeak(_))),
+                "{invalid}: {result:?}"
+            );
+        }
+        let result = peak.loudness(Db::new(invalid)).adjustment(&tone);
+        assert!(
+            matches!(result, Err(NormalizationError::InvalidLoudness(_))),
+            "{invalid}: {result:?}"
+        );
+    }
+    let lowest = Normalization::new(Db::new(-200.0)).adjustment(&tone);
+    assert_close(lowest.unwrap().gain, -180.0);
 }
 
 /// The peak between the last sample of a song and the silence after it is not in the whole album.

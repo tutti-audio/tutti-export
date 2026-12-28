@@ -7,8 +7,8 @@ use tutti_units::{Db, Seconds};
 
 /// The time in which most of the gain comes back after a peak.
 const RELEASE: Seconds = Seconds::new(0.1);
-/// The largest absolute value of the maximum in decibels.
-const MAX_LEVEL: f64 = 200.0;
+/// The largest absolute value of the maximum, and of the target of a normalization, in decibels.
+pub(crate) const MAX_LEVEL: f64 = 200.0;
 
 /// The highest sample rate. The limiter needs memory in proportion to the rate, and `SampleRate`
 /// can be much higher than those of audio.
