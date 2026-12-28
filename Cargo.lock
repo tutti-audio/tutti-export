@@ -1078,7 +1078,7 @@ dependencies = [
 [[package]]
 name = "tutti-nodes-stream"
 version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-nodes?rev=2874cbbc59a29d30705218d3a9badd7def484ed0#2874cbbc59a29d30705218d3a9badd7def484ed0"
+source = "git+https://github.com/tutti-audio/tutti-nodes?rev=e3986a43df2b09752edbb7110bc5d36011698f48#e3986a43df2b09752edbb7110bc5d36011698f48"
 dependencies = [
  "bytemuck",
  "rtrb",
