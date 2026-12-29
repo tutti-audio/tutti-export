@@ -48,7 +48,7 @@ serde = [
 # `tutti-units` and `tutti-buffers` are the revisions `tutti-dsp` pins, or their types do not unify.
 
 # The resampler. The default features are the FFT resampler, which is the only one used here.
-rubato = { version = "5.1.1", default-features = false, features = ["fft_resampler"] }
+rubato = { version = "5.2.0", default-features = false, features = ["fft_resampler"] }
 # The encoders of the files.
 tutti-aiff = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "3482511a36b5d84f5338125bae1f660d352d6258", version = "0.1.0" }
 tutti-flac = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = "3482511a36b5d84f5338125bae1f660d352d6258", version = "0.1.0" }
