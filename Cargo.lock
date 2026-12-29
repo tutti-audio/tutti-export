@@ -1047,7 +1047,7 @@ dependencies = [
 [[package]]
 name = "tutti-graph-node"
 version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-graph?rev=723e3fd414490641627dbf2a88780b15aeb31d03#723e3fd414490641627dbf2a88780b15aeb31d03"
+source = "git+https://github.com/tutti-audio/tutti-graph?rev=3466aa32cf33c55b95a63029469bf56cbf2e49f3#3466aa32cf33c55b95a63029469bf56cbf2e49f3"
 dependencies = [
  "arc-lend",
  "arrayvec",
@@ -1105,7 +1105,7 @@ dependencies = [
 [[package]]
 name = "tutti-nodes-stream"
 version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-nodes?rev=8771f207ba1a333cc231f778d1a14a58080ff5be#8771f207ba1a333cc231f778d1a14a58080ff5be"
+source = "git+https://github.com/tutti-audio/tutti-nodes?rev=80c28f127dceb86a98b152825bc96eacf94a3fc3#80c28f127dceb86a98b152825bc96eacf94a3fc3"
 dependencies = [
  "bytemuck",
  "rtrb",
