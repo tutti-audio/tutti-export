@@ -9,7 +9,7 @@ use tutti_buffers::{
 use tutti_export::{
     ConvertError, ProcessError, Processor, ProcessorOptions, RenderSample, SpecError,
 };
-use tutti_nodes_stream::{Conversion, MemorySource};
+use tutti_stream::{Conversion, MemorySource};
 use tutti_units::{Frame, SampleRate, Samples};
 
 fn rate(hertz: u32) -> SampleRate {
@@ -70,7 +70,7 @@ fn no_options_change_nothing() {
 
 #[test]
 fn same_samples_as_a_conversion_of_a_whole_buffer() {
-    fn check<F: RenderSample + tutti_nodes_stream::rubato::Sample>(input: u32, output: u32) {
+    fn check<F: RenderSample + tutti_stream::rubato::Sample>(input: u32, output: u32) {
         for frames in [0, 1, 4095, 20_000] {
             let audio = noise::<F>(SignalSpec::new(ChannelMap::STEREO, rate(input)), frames);
             let sink = AudioBuf::new(ChannelCount::STEREO, rate(output));
