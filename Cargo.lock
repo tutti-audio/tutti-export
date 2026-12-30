@@ -1046,7 +1046,7 @@ dependencies = [
 [[package]]
 name = "tutti-graph-node"
 version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-graph?rev=3466aa32cf33c55b95a63029469bf56cbf2e49f3#3466aa32cf33c55b95a63029469bf56cbf2e49f3"
+source = "git+https://github.com/tutti-audio/tutti-graph?rev=055196a02b8c1c3c0a1da794724ae2ff1c4e6636#055196a02b8c1c3c0a1da794724ae2ff1c4e6636"
 dependencies = [
  "arc-lend",
  "arrayvec",
@@ -1063,12 +1063,12 @@ dependencies = [
 [[package]]
 name = "tutti-midi-set"
 version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=fa7a52254d836f8726f45ec2e46222993d77c5d0#fa7a52254d836f8726f45ec2e46222993d77c5d0"
+source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d#c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d"
 
 [[package]]
 name = "tutti-midi1"
 version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=fa7a52254d836f8726f45ec2e46222993d77c5d0#fa7a52254d836f8726f45ec2e46222993d77c5d0"
+source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d#c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d"
 dependencies = [
  "bytemuck",
  "libm",
@@ -1104,7 +1104,7 @@ dependencies = [
 [[package]]
 name = "tutti-nodes-stream"
 version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-nodes?rev=80c28f127dceb86a98b152825bc96eacf94a3fc3#80c28f127dceb86a98b152825bc96eacf94a3fc3"
+source = "git+https://github.com/tutti-audio/tutti-nodes?rev=e75f339c7bc6bafd2647e2d26472a41ff867b7c0#e75f339c7bc6bafd2647e2d26472a41ff867b7c0"
 dependencies = [
  "bytemuck",
  "rtrb",
@@ -1204,7 +1204,7 @@ dependencies = [
 [[package]]
 name = "tutti-ump"
 version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=fa7a52254d836f8726f45ec2e46222993d77c5d0#fa7a52254d836f8726f45ec2e46222993d77c5d0"
+source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d#c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d"
 dependencies = [
  "bytemuck",
  "libm",
