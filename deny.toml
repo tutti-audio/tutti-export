@@ -31,15 +31,13 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # The buffers, the units and the signal processing come from the tutti-audio organisation's
-# repositories, pinned by revision, until they are on crates.io. `tutti-graph` and
-# `tutti-midi-spec` come only with `tutti-nodes`, for the tests.
+# repositories, pinned by revision, until they are on crates.io. `tutti-stream` comes only for the
+# tests.
 allow-git = [
     "https://github.com/tutti-audio/tutti-buffers",
     "https://github.com/tutti-audio/tutti-units",
     "https://github.com/tutti-audio/tutti-audio-formats",
     "https://github.com/tutti-audio/tutti-dsp",
-    "https://github.com/tutti-audio/tutti-nodes",
+    "https://github.com/tutti-audio/tutti-stream",
     "https://github.com/tutti-audio/tutti-rt",
-    "https://github.com/tutti-audio/tutti-graph",
-    "https://github.com/tutti-audio/tutti-midi-spec",
 ]

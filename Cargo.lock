@@ -12,21 +12,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "arc-lend"
-version = "0.2.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29b424be1c3dd45ff9de9d7597f564c4342dd6f2dfb01bdc7c78805b61632e26"
-dependencies = [
- "loom",
-]
-
-[[package]]
-name = "arrayvec"
-version = "0.7.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
-
-[[package]]
 name = "atomic"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -673,12 +658,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tinyvec"
-version = "1.13.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
-
-[[package]]
 name = "toml"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -798,6 +777,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tutti-audio-paging"
+version = "0.1.0"
+source = "git+https://github.com/tutti-audio/tutti-stream?rev=b80caa0700b3b7e8d0f438b76d36df704e079871#b80caa0700b3b7e8d0f438b76d36df704e079871"
+dependencies = [
+ "thiserror",
+ "tutti-buffers",
+ "tutti-dsp-sample",
+ "tutti-units",
+]
+
+[[package]]
 name = "tutti-buffers"
 version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-buffers?rev=765206c9556367797281fd84a41c139a659fa195#765206c9556367797281fd84a41c139a659fa195"
@@ -903,17 +893,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tutti-dsp-paging"
-version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-dsp?rev=fab542eff742985a8953c2ebc37490fa46b9a261#fab542eff742985a8953c2ebc37490fa46b9a261"
-dependencies = [
- "thiserror",
- "tutti-buffers",
- "tutti-dsp-sample",
- "tutti-units",
-]
-
-[[package]]
 name = "tutti-dsp-quantization"
 version = "0.1.0"
 source = "git+https://github.com/tutti-audio/tutti-dsp?rev=fab542eff742985a8953c2ebc37490fa46b9a261#fab542eff742985a8953c2ebc37490fa46b9a261"
@@ -996,16 +975,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tutti-events"
-version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-buffers?rev=765206c9556367797281fd84a41c139a659fa195#765206c9556367797281fd84a41c139a659fa195"
-dependencies = [
- "bytemuck",
- "thiserror",
- "tutti-units",
-]
-
-[[package]]
 name = "tutti-export"
 version = "0.1.0"
 dependencies = [
@@ -1024,7 +993,7 @@ dependencies = [
  "tutti-dsp-spatial",
  "tutti-flac",
  "tutti-mp3",
- "tutti-nodes-stream",
+ "tutti-stream",
  "tutti-units",
  "tutti-vorbis",
  "tutti-wav",
@@ -1040,41 +1009,6 @@ dependencies = [
  "thiserror",
  "tutti-audio-file",
  "tutti-buffers",
- "tutti-units",
-]
-
-[[package]]
-name = "tutti-graph-node"
-version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-graph?rev=055196a02b8c1c3c0a1da794724ae2ff1c4e6636#055196a02b8c1c3c0a1da794724ae2ff1c4e6636"
-dependencies = [
- "arc-lend",
- "arrayvec",
- "bytemuck",
- "thiserror",
- "tutti-buffers",
- "tutti-events",
- "tutti-rt-notify",
- "tutti-rt-seqlock",
- "tutti-ump",
- "tutti-units",
-]
-
-[[package]]
-name = "tutti-midi-set"
-version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d#c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d"
-
-[[package]]
-name = "tutti-midi1"
-version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d#c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d"
-dependencies = [
- "bytemuck",
- "libm",
- "thiserror",
- "tutti-midi-set",
- "tutti-music",
  "tutti-units",
 ]
 
@@ -1098,25 +1032,6 @@ source = "git+https://github.com/tutti-audio/tutti-units?rev=f0a7c0fdd3444e0ad59
 dependencies = [
  "libm",
  "thiserror",
- "tutti-units",
-]
-
-[[package]]
-name = "tutti-nodes-stream"
-version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-nodes?rev=e75f339c7bc6bafd2647e2d26472a41ff867b7c0#e75f339c7bc6bafd2647e2d26472a41ff867b7c0"
-dependencies = [
- "bytemuck",
- "rtrb",
- "rubato",
- "thiserror",
- "tutti-buffers",
- "tutti-dsp-paging",
- "tutti-dsp-sample",
- "tutti-graph-node",
- "tutti-rt-lock",
- "tutti-rt-panic",
- "tutti-rt-seqlock",
  "tutti-units",
 ]
 
@@ -1150,16 +1065,6 @@ dependencies = [
  "atomic",
  "bytemuck",
  "loom",
- "tutti-rt-scope",
-]
-
-[[package]]
-name = "tutti-rt-notify"
-version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-rt?rev=18736bd31ae2ab1968f876f7a338f944712b69c8#18736bd31ae2ab1968f876f7a338f944712b69c8"
-dependencies = [
- "loom",
- "tutti-rt-lock",
  "tutti-rt-scope",
 ]
 
@@ -1202,18 +1107,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "tutti-ump"
+name = "tutti-stream"
 version = "0.1.0"
-source = "git+https://github.com/tutti-audio/tutti-midi-spec?rev=c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d#c6425e6bbc525d5c8528a6f0a3ff0339cd94ae9d"
+source = "git+https://github.com/tutti-audio/tutti-stream?rev=b80caa0700b3b7e8d0f438b76d36df704e079871#b80caa0700b3b7e8d0f438b76d36df704e079871"
 dependencies = [
  "bytemuck",
- "libm",
+ "rtrb",
+ "rubato",
  "thiserror",
- "tutti-midi-set",
- "tutti-midi1",
- "tutti-music",
+ "tutti-audio-paging",
+ "tutti-buffers",
+ "tutti-dsp-sample",
+ "tutti-rt-panic",
+ "tutti-rt-seqlock",
  "tutti-units",
- "unicode-normalization",
 ]
 
 [[package]]
@@ -1279,15 +1186,6 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
-
-[[package]]
-name = "unicode-normalization"
-version = "0.1.26"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
-dependencies = [
- "tinyvec",
-]
 
 [[package]]
 name = "valuable"
