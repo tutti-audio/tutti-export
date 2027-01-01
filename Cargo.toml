@@ -59,13 +59,13 @@ tutti-wav = { git = "https://github.com/tutti-audio/tutti-audio-formats", rev = 
 # writes its blocks.
 tutti-buffers = { git = "https://github.com/tutti-audio/tutti-buffers", rev = "b28fc9a5ffcd74b8111ba8ce1a87e74abc8cf7b2", version = "0.1.0", default-features = false, features = ["audioadapter"] }
 # The meters of the loudness and the true peak, and the limiter.
-tutti-dsp-dynamics = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "7965e2db63042118fd1fb74118522f741b57cf10", version = "0.1.0", default-features = false }
+tutti-dsp-dynamics = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "c51d05079b155c9f97b08b589c8810ee3d8c1323", version = "0.1.0", default-features = false }
 # The curves of the fades.
-tutti-dsp-interpolation = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "7965e2db63042118fd1fb74118522f741b57cf10", version = "0.1.0", default-features = false }
+tutti-dsp-interpolation = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "c51d05079b155c9f97b08b589c8810ee3d8c1323", version = "0.1.0", default-features = false }
 # The conversion to the samples of a file, with dither.
-tutti-dsp-quantization = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "7965e2db63042118fd1fb74118522f741b57cf10", version = "0.1.0", default-features = false }
+tutti-dsp-quantization = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "c51d05079b155c9f97b08b589c8810ee3d8c1323", version = "0.1.0", default-features = false }
 # The conversion between channel maps.
-tutti-dsp-spatial = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "7965e2db63042118fd1fb74118522f741b57cf10", version = "0.1.0", default-features = false }
+tutti-dsp-spatial = { git = "https://github.com/tutti-audio/tutti-dsp", rev = "c51d05079b155c9f97b08b589c8810ee3d8c1323", version = "0.1.0", default-features = false }
 # `Frame`, `Samples` and `SampleRate`.
 tutti-units = { git = "https://github.com/tutti-audio/tutti-units", rev = "24ba525b9a434a57e5b8e8b2bfd4e7b78acabacd", version = "0.1.0", default-features = false }
 thiserror = "2"
@@ -80,7 +80,7 @@ toml = "0.8.23"
 ron = "0.12.1"
 postcard = { version = "1.1.3", features = ["use-std"] }
 # Another resampling of whole files with `rubato`, which has the same rules, for tests.
-tutti-stream = { git = "https://github.com/tutti-audio/tutti-stream", rev = "cb1fe5aee51fda209115041f17ca795a880d3798" }
+tutti-stream = { git = "https://github.com/tutti-audio/tutti-stream", rev = "f711ecdb32e29476fe094e46528510ddc60b1585" }
 
 [package.metadata.docs.rs]
 all-features = true
